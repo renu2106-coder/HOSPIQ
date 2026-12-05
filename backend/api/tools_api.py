@@ -5,6 +5,8 @@ from sqlalchemy.orm import Session
 from backend.database.session import get_db
 from backend.models.models import User
 from backend.security.auth import get_current_user
+from backend.security.rbac import is_record_department_allowed_for_role
+from backend.agents.patient_data_agent import PatientDataManagementAgent
 from backend.tools.patient_tools import (
     search_patient, get_patient_record, create_patient,
     insert_lab_result, insert_vital, insert_medication,
@@ -86,10 +88,23 @@ def execute_tool(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Executes a specific tool on the database with audit provenance."""
+    """Executes a specific tool on the database with RBAC and audit provenance."""
+    if current_user.role == "Patient":
+        if tool_name == "get_patient_record":
+            pid = str(payload.get("patient_id") or current_user.patient_id or "").strip().upper()
+            if pid != current_user.patient_id:
+                raise HTTPException(status_code=403, detail="Patients may only access their own record.")
+            res = get_patient_record(db, pid)
+            if not res:
+                raise HTTPException(status_code=404, detail=f"Patient {pid} not found.")
+            return {"tool": tool_name, "result": res}
+        raise HTTPException(status_code=403, detail="Patient role has read-only access.")
+
+    agent = PatientDataManagementAgent(db)
+
     if tool_name == "search_patient":
         query = payload.get("query", "")
-        return {"tool": tool_name, "result": search_patient(db, query)}
+        return {"tool": tool_name, "result": agent.search_patient(query)}
 
     elif tool_name == "get_patient_record":
         pid = payload.get("patient_id", "P001")
@@ -99,8 +114,9 @@ def execute_tool(
         return {"tool": tool_name, "result": res}
 
     elif tool_name == "create_patient":
-        res = create_patient(
-            db=db,
+        if not is_record_department_allowed_for_role(current_user.role, "Registration"):
+            raise HTTPException(status_code=403, detail=f"Role '{current_user.role}' cannot create patients.")
+        res = agent.create_patient(
             patient_id=payload.get("patient_id", ""),
             first_name=payload.get("first_name", "Test"),
             last_name=payload.get("last_name", "Patient"),
@@ -110,8 +126,9 @@ def execute_tool(
         return {"tool": tool_name, "result": res}
 
     elif tool_name == "insert_lab_result":
-        res = insert_lab_result(
-            db=db,
+        if not is_record_department_allowed_for_role(current_user.role, "Laboratory"):
+            raise HTTPException(status_code=403, detail=f"Role '{current_user.role}' cannot alter Laboratory records.")
+        res = agent.insert_lab_result(
             patient_id=payload.get("patient_id", "P001"),
             test_name=payload.get("test_name", "Serum Ferritin"),
             result_value=str(payload.get("result_value", "45")),
@@ -120,8 +137,9 @@ def execute_tool(
         return {"tool": tool_name, "result": res}
 
     elif tool_name == "insert_vital":
-        res = insert_vital(
-            db=db,
+        if not is_record_department_allowed_for_role(current_user.role, "Nursing"):
+            raise HTTPException(status_code=403, detail=f"Role '{current_user.role}' cannot alter Nursing vitals.")
+        res = agent.insert_vital(
             patient_id=payload.get("patient_id", "P001"),
             blood_pressure=payload.get("blood_pressure", "120/80"),
             pulse=payload.get("pulse", 72)
@@ -129,8 +147,9 @@ def execute_tool(
         return {"tool": tool_name, "result": res}
 
     elif tool_name == "insert_medication":
-        res = insert_medication(
-            db=db,
+        if not is_record_department_allowed_for_role(current_user.role, "Pharmacy"):
+            raise HTTPException(status_code=403, detail=f"Role '{current_user.role}' cannot alter Pharmacy medications.")
+        res = agent.insert_medication(
             patient_id=payload.get("patient_id", "P001"),
             drug_name=payload.get("drug_name", "Metformin"),
             dose=payload.get("dose", "500 mg"),
@@ -139,8 +158,9 @@ def execute_tool(
         return {"tool": tool_name, "result": res}
 
     elif tool_name == "update_patient":
-        res = update_patient(
-            db=db,
+        if current_user.role not in ("Hospital Administrator", "Doctor", "Nurse"):
+            raise HTTPException(status_code=403, detail=f"Role '{current_user.role}' cannot modify core patient demographics.")
+        res = agent.update_patient(
             patient_id=payload.get("patient_id", "P001"),
             allergies=payload.get("allergies"),
             chronic_conditions=payload.get("chronic_conditions")
@@ -148,6 +168,8 @@ def execute_tool(
         return {"tool": tool_name, "result": res}
 
     elif tool_name == "archive_record":
+        if current_user.role not in ("Hospital Administrator", "Doctor"):
+            raise HTTPException(status_code=403, detail="Only Doctor or Administrator can archive records.")
         res = archive_record(
             db=db,
             entity_type=payload.get("entity_type", "Patient"),

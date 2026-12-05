@@ -919,11 +919,431 @@ def seed_real_time_clinical_cases(db: Session):
             data_agent.consolidate_unified_record(pid)
 
 
+def seed_extended_hospital_cases(db: Session):
+    """Idempotently seeds 12 additional multi-department Indian hospital cases (P021 - P032)."""
+    extended_cases = [
+        {
+            "patient": {
+                "id": "P021", "first_name": "Arjun", "last_name": "Verma", "full_name": "Arjun Verma",
+                "dob": "1968-04-14", "age": 58, "gender": "Male", "contact_phone": "+91-98481-21001",
+                "email": "arjun.verma@patient.hospiq.local",
+                "address": "UHID: UHID-2026-021 | Jubilee Hills, Hyderabad, TS",
+                "blood_group": "O+", "emergency_contact": "Kavita Verma (Spouse) +91-98481-21002",
+                "allergies": "No known drug allergies",
+                "chronic_conditions": "Non-ST Elevation Myocardial Infarction (NSTEMI), Hypertension, Dyslipidemia",
+                "registration_date": "2026-11-26"
+            },
+            "labs": [
+                {"test_name": "High-Sensitivity Troponin I", "test_code": "TROP-I", "result_value": "1.85", "unit": "ng/mL", "reference_range": "< 0.04", "is_abnormal": True, "report_date": "2026-11-26", "lab_department": "Cardiac Biomarkers", "ordering_physician": "Dr. Sarah Smith", "source_file": "Cardio_Troponin_P021.json"},
+                {"test_name": "LDL Cholesterol", "test_code": "LDL", "result_value": "164", "unit": "mg/dL", "reference_range": "< 100", "is_abnormal": True, "report_date": "2026-11-26", "lab_department": "Lipid Panel", "ordering_physician": "Dr. Sarah Smith", "source_file": "Cardio_Troponin_P021.json"},
+            ],
+            "rads": [
+                {"imaging_type": "Transthoracic Echocardiogram", "body_part": "Heart", "report_findings": "Mild anterior wall hypokinesia with LVEF 48%. No pericardial effusion.", "impression": "Mildly reduced LV systolic function consistent with acute coronary ischemia.", "report_date": "2026-11-26", "radiologist_name": "Dr. Elena Rostova", "source_file": "Echo_P021.pdf"}
+            ],
+            "nursing": [
+                {"vital_bp": "158/96", "vital_pulse": 94, "vital_temp": 98.4, "vital_resp_rate": 20, "vital_spo2": 96, "nurse_notes": "Chest tightness eased post sublingual nitrate; continuous ECG telemetry monitoring.", "recorded_at": "2026-11-26", "nurse_name": "Nurse Clara Barton, RN", "source_file": "CCU_Vitals_P021.csv"}
+            ],
+            "meds": [
+                {"medicine_name": "Aspirin", "strength": "75 mg", "dosage": "1 tablet", "frequency": "Once daily", "duration": "90 days", "prescription_date": "2026-11-26", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "CCU_Rx_P021.xlsx"},
+                {"medicine_name": "Clopidogrel", "strength": "75 mg", "dosage": "1 tablet", "frequency": "Once daily", "duration": "90 days", "prescription_date": "2026-11-26", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "CCU_Rx_P021.xlsx"},
+                {"medicine_name": "Atorvastatin", "strength": "40 mg", "dosage": "1 tablet", "frequency": "Once nightly", "duration": "90 days", "prescription_date": "2026-11-26", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "CCU_Rx_P021.xlsx"},
+            ],
+            "inpatient": [
+                {"admission_date": "2026-11-26", "discharge_date": None, "ward": "Coronary Care Unit", "bed_number": "CCU-04", "admission_diagnosis": "NSTEMI with Hypertensive Urgency", "discharge_diagnosis": "Under Cardiology Evaluation", "attending_physician": "Dr. Sarah Smith", "discharge_status": "Stable in CCU", "source_file": "CCU_ADT_P021.json"}
+            ],
+            "appts": [
+                {"appointment_date": "2026-11-26", "appointment_time": "09:15 AM", "department": "Cardiology", "doctor": "Dr. Sarah Smith", "reason_for_visit": "Acute exertional chest discomfort", "appointment_status": "Completed", "source_file": "Cardio_OPD.csv"}
+            ],
+            "billing": [
+                {"bill_id": "BILL-P021-CCU", "service": "CCU Admission, Troponin Panel & Echocardiogram", "amount": 18500.0, "payment_status": "Pending", "billing_date": "2026-11-26", "source_file": "CCU_Bill.json"}
+            ]
+        },
+        {
+            "patient": {
+                "id": "P022", "first_name": "Lakshmi", "last_name": "Devi", "full_name": "Lakshmi Devi",
+                "dob": "1972-09-08", "age": 54, "gender": "Female", "contact_phone": "+91-94401-22011",
+                "email": "lakshmi.devi@patient.hospiq.local",
+                "address": "UHID: UHID-2026-022 | Benz Circle, Vijayawada, AP",
+                "blood_group": "B+", "emergency_contact": "Prasad Rao +91-94401-22012",
+                "allergies": "Sulfa drugs",
+                "chronic_conditions": "Uncontrolled Type 2 Diabetes Mellitus, Early Diabetic Nephropathy",
+                "registration_date": "2026-11-25"
+            },
+            "labs": [
+                {"test_name": "HbA1c", "test_code": "HBA1C", "result_value": "9.6", "unit": "%", "reference_range": "4.0 - 5.6", "is_abnormal": True, "report_date": "2026-11-25", "lab_department": "Endocrinology", "ordering_physician": "Dr. Sarah Smith", "source_file": "Endo_Lab_P022.csv"},
+                {"test_name": "Fasting Blood Glucose", "test_code": "FBS", "result_value": "238", "unit": "mg/dL", "reference_range": "70 - 100", "is_abnormal": True, "report_date": "2026-11-25", "lab_department": "Endocrinology", "ordering_physician": "Dr. Sarah Smith", "source_file": "Endo_Lab_P022.csv"},
+                {"test_name": "Serum Creatinine", "test_code": "CREAT", "result_value": "1.5", "unit": "mg/dL", "reference_range": "0.6 - 1.2", "is_abnormal": True, "report_date": "2026-11-25", "lab_department": "Biochemistry", "ordering_physician": "Dr. Sarah Smith", "source_file": "Endo_Lab_P022.csv"},
+            ],
+            "rads": [
+                {"imaging_type": "Abdominal & Renal Ultrasound", "body_part": "Kidneys", "report_findings": "Mildly increased bilateral cortical echogenicity; normal kidney sizes.", "impression": "Grade 1 medical renal parenchymal changes.", "report_date": "2026-11-25", "radiologist_name": "Dr. Elena Rostova", "source_file": "USG_P022.json"}
+            ],
+            "nursing": [
+                {"vital_bp": "142/88", "vital_pulse": 82, "vital_temp": 98.5, "vital_resp_rate": 17, "vital_spo2": 98, "nurse_notes": "Diabetic foot check intact; glucose monitoring education provided.", "recorded_at": "2026-11-25", "nurse_name": "Nurse Clara Barton, RN", "source_file": "Endo_Vitals_P022.csv"}
+            ],
+            "meds": [
+                {"medicine_name": "Metformin Hydrochloride", "strength": "500 mg", "dosage": "1 tablet", "frequency": "Twice daily after meals", "duration": "90 days", "prescription_date": "2026-11-25", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "Endo_Rx_P022.xlsx"},
+                {"medicine_name": "Insulin Glargine", "strength": "12 Units", "dosage": "Subcutaneous injection", "frequency": "Once nightly", "duration": "30 days", "prescription_date": "2026-11-25", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "Endo_Rx_P022.xlsx"},
+            ],
+            "inpatient": [],
+            "appts": [
+                {"appointment_date": "2026-11-25", "appointment_time": "11:00 AM", "department": "Endocrinology", "doctor": "Dr. Sarah Smith", "reason_for_visit": "Glycemic titration for elevated HbA1c", "appointment_status": "Completed", "source_file": "Endo_OPD.csv"}
+            ],
+            "billing": [
+                {"bill_id": "BILL-P022-ENDO", "service": "Diabetes Comprehensive Panel & Renal USG", "amount": 2400.0, "payment_status": "Paid", "billing_date": "2026-11-25", "source_file": "Endo_Bill.json"}
+            ]
+        },
+        {
+            "patient": {
+                "id": "P023", "first_name": "Suresh", "last_name": "Babu", "full_name": "Suresh Babu",
+                "dob": "1960-02-19", "age": 66, "gender": "Male", "contact_phone": "+91-99890-23021",
+                "email": "suresh.babu@patient.hospiq.local",
+                "address": "UHID: UHID-2026-023 | Hanamkonda, Warangal, TS",
+                "blood_group": "A+", "emergency_contact": "Rani Babu +91-99890-23022",
+                "allergies": "None documented",
+                "chronic_conditions": "Community-Acquired Lower Respiratory Tract Infection, COPD",
+                "registration_date": "2026-11-27"
+            },
+            "labs": [
+                {"test_name": "Total WBC Count", "test_code": "WBC", "result_value": "16800", "unit": "/cumm", "reference_range": "4,000 - 11,000", "is_abnormal": True, "report_date": "2026-11-27", "lab_department": "Hematology", "ordering_physician": "Dr. Sarah Smith", "source_file": "Pulm_Lab_P023.csv"},
+                {"test_name": "C-Reactive Protein (CRP)", "test_code": "CRP", "result_value": "68", "unit": "mg/L", "reference_range": "Up to 10 mg/L", "is_abnormal": True, "report_date": "2026-11-27", "lab_department": "Serology", "ordering_physician": "Dr. Sarah Smith", "source_file": "Pulm_Lab_P023.csv"},
+            ],
+            "rads": [
+                {"imaging_type": "Chest X-Ray (PA View)", "body_part": "Chest", "report_findings": "Right lower zone patchy consolidation with hyperinflated bilateral lung fields.", "impression": "Right lower lobe pneumonia on background of COPD emphysematous changes.", "report_date": "2026-11-27", "radiologist_name": "Dr. Sudheer, MD", "source_file": "CXR_P023.pdf"}
+            ],
+            "nursing": [
+                {"vital_bp": "128/80", "vital_pulse": 102, "vital_temp": 101.4, "vital_resp_rate": 24, "vital_spo2": 90, "nurse_notes": "Dyspnea at rest; started supplemental O2 2L/min via nasal cannula, SpO2 improved to 95%.", "recorded_at": "2026-11-27", "nurse_name": "Nurse Clara Barton, RN", "source_file": "Pulm_Vitals_P023.csv"}
+            ],
+            "meds": [
+                {"medicine_name": "Azithromycin", "strength": "500 mg", "dosage": "1 tablet", "frequency": "Once daily", "duration": "5 days", "prescription_date": "2026-11-27", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "Pulm_Rx_P023.xlsx"},
+                {"medicine_name": "Albuterol", "strength": "2.5 mg", "dosage": "Nebulizer solution", "frequency": "Every 6 hours", "duration": "7 days", "prescription_date": "2026-11-27", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "Pulm_Rx_P023.xlsx"},
+            ],
+            "inpatient": [
+                {"admission_date": "2026-11-27", "discharge_date": None, "ward": "Pulmonology Ward 2", "bed_number": "PUL-09", "admission_diagnosis": "Acute Infective Exacerbation of COPD / Right Lower Lobe Pneumonia", "discharge_diagnosis": "Receiving IV/Oral Antibiotics & O2 Support", "attending_physician": "Dr. Sarah Smith", "discharge_status": "Admitted — Improving", "source_file": "Pulm_ADT_P023.json"}
+            ],
+            "appts": [
+                {"appointment_date": "2026-11-27", "appointment_time": "07:45 AM", "department": "Emergency / Pulmonology", "doctor": "Dr. Sarah Smith", "reason_for_visit": "Productive cough, fever, shortness of breath", "appointment_status": "Completed", "source_file": "Pulm_OPD.csv"}
+            ],
+            "billing": [
+                {"bill_id": "BILL-P023-PULM", "service": "Pulmonology Ward Stay, CXR, CBC & Nebulization", "amount": 9200.0, "payment_status": "Pending", "billing_date": "2026-11-27", "source_file": "Pulm_Bill.json"}
+            ]
+        },
+        {
+            "patient": {
+                "id": "P024", "first_name": "Kavitha", "last_name": "Reddy", "full_name": "Kavitha Reddy",
+                "dob": "1996-11-04", "age": 30, "gender": "Female", "contact_phone": "+91-97015-24031",
+                "email": "kavitha.reddy@patient.hospiq.local",
+                "address": "UHID: UHID-2026-024 | Madhapur, Hyderabad, TS",
+                "blood_group": "AB+", "emergency_contact": "Sandeep Reddy +91-97015-24032",
+                "allergies": "None known",
+                "chronic_conditions": "Second Trimester Gestation (24 Weeks) with Moderate Iron Deficiency Anemia",
+                "registration_date": "2026-11-26"
+            },
+            "labs": [
+                {"test_name": "Haemoglobin", "test_code": "HGB", "result_value": "9.1", "unit": "gm%", "reference_range": "11.5 - 15.0", "is_abnormal": True, "report_date": "2026-11-26", "lab_department": "Antenatal Lab", "ordering_physician": "Dr. Mythilee Vadlamudi", "source_file": "OBG_Lab_P024.json"},
+                {"test_name": "Serum Ferritin", "test_code": "FERR", "result_value": "9.5", "unit": "ng/mL", "reference_range": "15 - 150", "is_abnormal": True, "report_date": "2026-11-26", "lab_department": "Antenatal Lab", "ordering_physician": "Dr. Mythilee Vadlamudi", "source_file": "OBG_Lab_P024.json"},
+            ],
+            "rads": [
+                {"imaging_type": "Obstetric Anomaly Growth Ultrasound", "body_part": "Abdomen / Pelvis", "report_findings": "Single live intrauterine fetus at 24w 2d gestation; normal amniotic fluid index and cardiac activity.", "impression": "Normal fetal growth milestone at 24 weeks.", "report_date": "2026-11-26", "radiologist_name": "Dr. Elena Rostova", "source_file": "OBG_USG_P024.pdf"}
+            ],
+            "nursing": [
+                {"vital_bp": "110/70", "vital_pulse": 84, "vital_temp": 98.3, "vital_resp_rate": 16, "vital_spo2": 99, "nurse_notes": "Antenatal checkup routine; mild pallor noted, fetal heart rate 146 bpm.", "recorded_at": "2026-11-26", "nurse_name": "Nurse Deepika, RN", "source_file": "OBG_Vitals_P024.csv"}
+            ],
+            "meds": [
+                {"medicine_name": "Ferrous Ascorbate + Folic Acid", "strength": "100 mg / 1.5 mg", "dosage": "1 tablet", "frequency": "Once daily after lunch", "duration": "60 days", "prescription_date": "2026-11-26", "prescribing_doctor": "Dr. Mythilee Vadlamudi", "status": "Active", "source_file": "OBG_Rx_P024.xlsx"},
+            ],
+            "inpatient": [],
+            "appts": [
+                {"appointment_date": "2026-11-26", "appointment_time": "10:15 AM", "department": "Obstetrics & Gynecology", "doctor": "Dr. Mythilee Vadlamudi", "reason_for_visit": "24-week Antenatal screening & anemia check", "appointment_status": "Completed", "source_file": "OBG_OPD.csv"}
+            ],
+            "billing": [
+                {"bill_id": "BILL-P024-OBG", "service": "Antenatal USG & Iron Profile Panel", "amount": 2800.0, "payment_status": "Paid", "billing_date": "2026-11-26", "source_file": "OBG_Bill.json"}
+            ]
+        },
+        {
+            "patient": {
+                "id": "P025", "first_name": "Mohammed", "last_name": "Saleem", "full_name": "Mohammed Saleem",
+                "dob": "1957-07-22", "age": 69, "gender": "Male", "contact_phone": "+91-98492-25041",
+                "email": "mohammed.saleem@patient.hospiq.local",
+                "address": "UHID: UHID-2026-025 | Charminar South, Hyderabad, TS",
+                "blood_group": "O-", "emergency_contact": "Imran Saleem +91-98492-25042",
+                "allergies": "NSAIDs (Renal contraindication)",
+                "chronic_conditions": "Chronic Kidney Disease Stage 4, Hyperkalemia, Resistant Hypertension",
+                "registration_date": "2026-11-27"
+            },
+            "labs": [
+                {"test_name": "Serum Creatinine", "test_code": "CREAT", "result_value": "3.6", "unit": "mg/dL", "reference_range": "0.6 - 1.3", "is_abnormal": True, "report_date": "2026-11-27", "lab_department": "Nephrology Biochemistry", "ordering_physician": "Dr. Sarah Smith", "source_file": "Neph_Lab_P025.csv"},
+                {"test_name": "Potassium", "test_code": "K+", "result_value": "5.9", "unit": "mEq/L", "reference_range": "3.5 - 5.1", "is_abnormal": True, "report_date": "2026-11-27", "lab_department": "Nephrology Biochemistry", "ordering_physician": "Dr. Sarah Smith", "source_file": "Neph_Lab_P025.csv"},
+            ],
+            "rads": [
+                {"imaging_type": "Renal Doppler Ultrasound", "body_part": "Kidneys", "report_findings": "Shrunken bilateral kidneys with loss of corticomedullary differentiation.", "impression": "Advanced bilateral medical renal disease (CKD).", "report_date": "2026-11-27", "radiologist_name": "Dr. Elena Rostova", "source_file": "Renal_USG_P025.json"}
+            ],
+            "nursing": [
+                {"vital_bp": "164/94", "vital_pulse": 72, "vital_temp": 98.4, "vital_resp_rate": 18, "vital_spo2": 97, "nurse_notes": "Bilateral pedal edema +2; strict fluid & potassium intake charting initiated.", "recorded_at": "2026-11-27", "nurse_name": "Nurse Clara Barton, RN", "source_file": "Neph_Vitals_P025.csv"}
+            ],
+            "meds": [
+                {"medicine_name": "Amlodipine", "strength": "10 mg", "dosage": "1 tablet", "frequency": "Once daily", "duration": "30 days", "prescription_date": "2026-11-27", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "Neph_Rx_P025.xlsx"},
+            ],
+            "inpatient": [
+                {"admission_date": "2026-11-27", "discharge_date": None, "ward": "Nephrology Observation", "bed_number": "NEPH-03", "admission_diagnosis": "CKD Stage 4 with Hyperkalemia (K+ 5.9 mEq/L)", "discharge_diagnosis": "Potassium stabilization ongoing", "attending_physician": "Dr. Sarah Smith", "discharge_status": "Under Active Management", "source_file": "Neph_ADT_P025.json"}
+            ],
+            "appts": [],
+            "billing": []
+        },
+        {
+            "patient": {
+                "id": "P026", "first_name": "Priya", "last_name": "Nair", "full_name": "Priya Nair",
+                "dob": "1964-03-30", "age": 62, "gender": "Female", "contact_phone": "+91-94471-26051",
+                "email": "priya.nair@patient.hospiq.local",
+                "address": "UHID: UHID-2026-026 | MVP Colony, Visakhapatnam, AP",
+                "blood_group": "A-", "emergency_contact": "Vishnu Nair +91-94471-26052",
+                "allergies": "None documented",
+                "chronic_conditions": "Acute Right MCA Territory Ischemic Stroke, Left Hemiparesis Recovery",
+                "registration_date": "2026-11-25"
+            },
+            "labs": [
+                {"test_name": "Total Cholesterol", "test_code": "CHOL", "result_value": "244", "unit": "mg/dL", "reference_range": "< 200", "is_abnormal": True, "report_date": "2026-11-25", "lab_department": "Biochemistry", "ordering_physician": "Dr. Sarah Smith", "source_file": "Neuro_Lab_P026.json"},
+            ],
+            "rads": [
+                {"imaging_type": "CT Brain Plain", "body_part": "Brain", "report_findings": "Ill-defined hypodensity in right temporoparietal region without midline shift or hemorrhage.", "impression": "Subacute right MCA territory ischemic infarct; no intracranial hemorrhage.", "report_date": "2026-11-25", "radiologist_name": "Dr. Sudheer, MD", "source_file": "CT_Brain_P026.pdf"}
+            ],
+            "nursing": [
+                {"vital_bp": "132/82", "vital_pulse": 76, "vital_temp": 98.4, "vital_resp_rate": 16, "vital_spo2": 98, "nurse_notes": "Outpatient neurological baseline.", "recorded_at": "2026-11-25", "nurse_name": "Nurse Deepika, RN", "source_file": "OPD_Neuro_P026.csv"},
+                {"vital_bp": "168/98", "vital_pulse": 88, "vital_temp": 98.7, "vital_resp_rate": 18, "vital_spo2": 97, "nurse_notes": "Acute admission vitals with left upper limb weakness 3/5; neuro-rehab ordered.", "recorded_at": "2026-11-26", "nurse_name": "Nurse Clara Barton, RN", "source_file": "Neuro_ICU_P026.csv"},
+            ],
+            "meds": [
+                {"medicine_name": "Clopidogrel", "strength": "75 mg", "dosage": "1 tablet", "frequency": "Once daily", "duration": "90 days", "prescription_date": "2026-11-25", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "Neuro_Rx_P026.xlsx"},
+                {"medicine_name": "Atorvastatin", "strength": "40 mg", "dosage": "1 tablet", "frequency": "Once nightly", "duration": "90 days", "prescription_date": "2026-11-25", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "Neuro_Rx_P026.xlsx"},
+            ],
+            "inpatient": [],
+            "appts": [],
+            "billing": []
+        },
+        {
+            "patient": {
+                "id": "P027", "first_name": "Rameshwar", "last_name": "Rao", "full_name": "Rameshwar Rao",
+                "dob": "1979-08-11", "age": 47, "gender": "Male", "contact_phone": "+91-98661-27061",
+                "email": "rameshwar.rao@patient.hospiq.local",
+                "address": "UHID: UHID-2026-027 | Kukatpally, Hyderabad, TS",
+                "blood_group": "B+", "emergency_contact": "Padma Rao +91-98661-27062",
+                "allergies": "None documented",
+                "chronic_conditions": "Grade 2 Hepatic Steatosis (Fatty Liver), Elevated Transaminases",
+                "registration_date": "2026-11-24"
+            },
+            "labs": [
+                {"test_name": "SGPT (ALT)", "test_code": "ALT", "result_value": "142", "unit": "U/L", "reference_range": "7 - 56", "is_abnormal": True, "report_date": "2026-11-24", "lab_department": "Liver Function Lab", "ordering_physician": "Dr. Sarah Smith", "source_file": "Gastro_LFT_P027.csv"},
+            ],
+            "rads": [
+                {"imaging_type": "Ultrasound Abdomen", "body_part": "Abdomen / Liver", "report_findings": "Mild hepatomegaly with diffuse Grade 2 increased parenchymal echogenicity.", "impression": "Grade 2 fatty infiltration of liver; no biliary dilatation.", "report_date": "2026-11-24", "radiologist_name": "Dr. Elena Rostova", "source_file": "Gastro_USG_P027.json"}
+            ],
+            "nursing": [
+                {"vital_bp": "126/82", "vital_pulse": 78, "vital_temp": 98.6, "vital_resp_rate": 16, "vital_spo2": 99, "nurse_notes": "Mild epigastric discomfort; alcohol cessation and low-fat diet counseled.", "recorded_at": "2026-11-24", "nurse_name": "Nurse Deepika, RN", "source_file": "Gastro_Vitals_P027.csv"}
+            ],
+            "meds": [
+                {"medicine_name": "Omeprazole", "strength": "20 mg", "dosage": "1 capsule", "frequency": "Once daily before breakfast", "duration": "30 days", "prescription_date": "2026-11-24", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "Gastro_Rx_P027.xlsx"},
+            ],
+            "inpatient": [],
+            "appts": [],
+            "billing": []
+        },
+        {
+            "patient": {
+                "id": "P028", "first_name": "Sneha", "last_name": "Kulkarni", "full_name": "Sneha Kulkarni",
+                "dob": "1991-01-27", "age": 35, "gender": "Female", "contact_phone": "+91-98850-28071",
+                "email": "sneha.kulkarni@patient.hospiq.local",
+                "address": "UHID: UHID-2026-028 | Secunderabad, TS",
+                "blood_group": "O+", "emergency_contact": "Rohan Kulkarni +91-98850-28072",
+                "allergies": "None known",
+                "chronic_conditions": "Primary Hypothyroidism, Fatigue Evaluation",
+                "registration_date": "2026-11-25"
+            },
+            "labs": [
+                {"test_name": "TSH", "test_code": "TSH", "result_value": "18.4", "unit": "uIU/mL", "reference_range": "0.4 - 4.5", "is_abnormal": True, "report_date": "2026-11-25", "lab_department": "Endocrinology Immunoassay", "ordering_physician": "Dr. Sarah Smith", "source_file": "Thyroid_P028.json"},
+            ],
+            "rads": [],
+            "nursing": [
+                {"vital_bp": "114/72", "vital_pulse": 60, "vital_temp": 98.1, "vital_resp_rate": 15, "vital_spo2": 99, "nurse_notes": "Reports cold intolerance and weight gain.", "recorded_at": "2026-11-25", "nurse_name": "Nurse Clara Barton, RN", "source_file": "Endo_Clinic_P028.csv"}
+            ],
+            "meds": [
+                {"medicine_name": "Levothyroxine", "strength": "50 mcg", "dosage": "1 tablet daily", "frequency": "OD empty stomach", "duration": "60 days", "prescription_date": "2026-11-25", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "Endo_Rx_P028_A.xlsx"},
+                {"medicine_name": "Levothyroxine", "strength": "75 mcg", "dosage": "1 tablet daily", "frequency": "OD empty stomach", "duration": "90 days", "prescription_date": "2026-11-27", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "Endo_Rx_P028_B.xlsx"},
+            ],
+            "inpatient": [],
+            "appts": [],
+            "billing": []
+        },
+        {
+            "patient": {
+                "id": "P029", "first_name": "Vikram", "last_name": "Chauhan", "full_name": "Vikram Chauhan",
+                "dob": "1989-12-09", "age": 37, "gender": "Male", "contact_phone": "+91-99123-29081",
+                "email": "vikram.chauhan@patient.hospiq.local",
+                "address": "UHID: UHID-2026-029 | Gajuwaka, Visakhapatnam, AP",
+                "blood_group": "B-", "emergency_contact": "Pooja Chauhan +91-99123-29082",
+                "allergies": "Penicillin",
+                "chronic_conditions": "Distal Right Radius Fracture (Post-Reduction Splint)",
+                "registration_date": "2026-11-26"
+            },
+            "labs": [
+                {"test_name": "Serum Calcium", "test_code": "CA", "result_value": "9.1", "unit": "mg/dL", "reference_range": "8.5 - 10.5", "is_abnormal": False, "report_date": "2026-11-26", "lab_department": "Biochemistry", "ordering_physician": "Dr. Sarah Smith", "source_file": "Ortho_Lab_P029.json"},
+            ],
+            "rads": [
+                {"imaging_type": "X-Ray Right Wrist AP & Lateral", "body_part": "Right Wrist", "report_findings": "Extra-articular fracture of distal right radius with satisfactory alignment post-splint.", "impression": "Distal right radius fracture, well-aligned in plaster backslab.", "report_date": "2026-11-26", "radiologist_name": "Dr. Sudheer, MD", "source_file": "Wrist_XRay_P029.pdf"}
+            ],
+            "nursing": [
+                {"vital_bp": "124/78", "vital_pulse": 80, "vital_temp": 98.5, "vital_resp_rate": 16, "vital_spo2": 99, "nurse_notes": "Capillary refill < 2s in right fingers; limb elevation advised.", "recorded_at": "2026-11-26", "nurse_name": "Nurse Deepika, RN", "source_file": "ER_Ortho_P029.csv"}
+            ],
+            "meds": [
+                {"medicine_name": "Paracetamol", "strength": "650 mg", "dosage": "1 tablet", "frequency": "Twice daily after food", "duration": "7 days", "prescription_date": "2026-11-26", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "Ortho_Rx_P029.xlsx"},
+            ],
+            "inpatient": [],
+            "appts": [],
+            "billing": []
+        },
+        {
+            "patient": {
+                "id": "P030", "first_name": "Anjali", "last_name": "Deshmukh", "full_name": "Anjali Deshmukh",
+                "dob": "2000-06-15", "age": 26, "gender": "Female", "contact_phone": "+91-97001-30091",
+                "email": "anjali.deshmukh@patient.hospiq.local",
+                "address": "UHID: UHID-2026-030 | Ameerpet, Hyderabad, TS",
+                "blood_group": "A+", "emergency_contact": "Milind Deshmukh +91-97001-30092",
+                "allergies": "None documented",
+                "chronic_conditions": "Enteric Fever (Widal Positive), Acute Febrile Dehydration",
+                "registration_date": "2026-11-28"
+            },
+            "labs": [
+                {"test_name": "Widal S. Typhi O", "test_code": "WIDAL-O", "result_value": "1:320", "unit": "Dilutions", "reference_range": "< 1:80", "is_abnormal": True, "report_date": "2026-11-28", "lab_department": "Serology", "ordering_physician": "Dr. Sarah Smith", "source_file": "ID_Lab_P030.csv"},
+                {"test_name": "Dengue NS1 Antigen", "test_code": "DENGUE", "result_value": "NON REACTIVE", "unit": "", "reference_range": "Non Reactive", "is_abnormal": False, "report_date": "2026-11-28", "lab_department": "Serology", "ordering_physician": "Dr. Sarah Smith", "source_file": "ID_Lab_P030.csv"},
+            ],
+            "rads": [],
+            "nursing": [
+                {"vital_bp": "106/68", "vital_pulse": 104, "vital_temp": 102.2, "vital_resp_rate": 20, "vital_spo2": 98, "nurse_notes": "Step-ladder fever x 5 days; IV fluids and tepid sponging given.", "recorded_at": "2026-11-28", "nurse_name": "Nurse Clara Barton, RN", "source_file": "Fever_Vitals_P030.csv"}
+            ],
+            "meds": [
+                {"medicine_name": "Paracetamol", "strength": "500 mg", "dosage": "1 tablet", "frequency": "Every 6 hours PRN fever", "duration": "5 days", "prescription_date": "2026-11-28", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "ID_Rx_P030.xlsx"},
+            ],
+            "inpatient": [],
+            "appts": [],
+            "billing": []
+        },
+        {
+            "patient": {
+                "id": "P031", "first_name": "Gopal", "last_name": "Krishna", "full_name": "Gopal Krishna",
+                "dob": "1974-05-03", "age": 52, "gender": "Male", "contact_phone": "+91-98485-31101",
+                "email": "gopal.krishna@patient.hospiq.local",
+                "address": "UHID: UHID-2026-031 | Guntur, AP",
+                "blood_group": "O+", "emergency_contact": "Sita Krishna +91-98485-31102",
+                "allergies": "None documented",
+                "chronic_conditions": "Left VUJ Calculus (7 mm) with Mild Hydronephrosis",
+                "registration_date": "2026-11-28"
+            },
+            "labs": [
+                {"test_name": "Serum Creatinine", "test_code": "CREAT", "result_value": "1.9", "unit": "mg/dL", "reference_range": "0.6 - 1.3", "is_abnormal": True, "report_date": "2026-11-28", "lab_department": "Biochemistry", "ordering_physician": "Dr. Sarah Smith", "source_file": "Uro_Lab_P031.json"},
+            ],
+            "rads": [
+                {"imaging_type": "Ultrasound KUB (Kidney-Ureter-Bladder)", "body_part": "Abdomen / KUB", "report_findings": "7 mm calculus impacted at left vesicoureteric junction causing mild proximal hydroureteronephrosis.", "impression": "Left VUJ ureterolithiasis with mild obstructive hydronephrosis.", "report_date": "2026-11-28", "radiologist_name": "Dr. Elena Rostova", "source_file": "KUB_USG_P031.pdf"}
+            ],
+            "nursing": [
+                {"vital_bp": "136/86", "vital_pulse": 90, "vital_temp": 98.6, "vital_resp_rate": 18, "vital_spo2": 99, "nurse_notes": "Acute left loin-to-groin colicky pain; pain score dropped from 8/10 to 3/10 post-analgesia.", "recorded_at": "2026-11-28", "nurse_name": "Nurse Deepika, RN", "source_file": "Uro_Vitals_P031.csv"}
+            ],
+            "meds": [
+                {"medicine_name": "Tamsulosin", "strength": "0.4 mg", "dosage": "1 capsule", "frequency": "Once nightly", "duration": "14 days", "prescription_date": "2026-11-28", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "Uro_Rx_P031.xlsx"},
+            ],
+            "inpatient": [],
+            "appts": [],
+            "billing": []
+        },
+        {
+            "patient": {
+                "id": "P032", "first_name": "Meenakshi", "last_name": "Sundaram", "full_name": "Meenakshi Sundaram",
+                "dob": "1963-10-18", "age": 63, "gender": "Female", "contact_phone": "+91-94430-32111",
+                "email": "meenakshi.sundaram@patient.hospiq.local",
+                "address": "UHID: UHID-2026-032 | Tirupati, AP",
+                "blood_group": "B+", "emergency_contact": "Karthik Sundaram +91-94430-32112",
+                "allergies": "None documented",
+                "chronic_conditions": "Non-Proliferative Diabetic Retinopathy, Type 2 Diabetes, Dyslipidemia",
+                "registration_date": "2026-11-29"
+            },
+            "labs": [
+                {"test_name": "Total Cholesterol", "test_code": "CHOL", "result_value": "268", "unit": "mg/dL", "reference_range": "< 200", "is_abnormal": True, "report_date": "2026-11-29", "lab_department": "Biochemistry", "ordering_physician": "Dr. Sarah Smith", "source_file": "Ophth_Lab_P032.csv"},
+                {"test_name": "HbA1c", "test_code": "HBA1C", "result_value": "8.3", "unit": "%", "reference_range": "4.0 - 5.6", "is_abnormal": True, "report_date": "2026-11-29", "lab_department": "Biochemistry", "ordering_physician": "Dr. Sarah Smith", "source_file": "Ophth_Lab_P032.csv"},
+            ],
+            "rads": [],
+            "nursing": [
+                {"vital_bp": "134/84", "vital_pulse": 76, "vital_temp": 98.4, "vital_resp_rate": 16, "vital_spo2": 98, "nurse_notes": "Referred for fundoscopy follow-up and lipid optimization.", "recorded_at": "2026-11-29", "nurse_name": "Nurse Clara Barton, RN", "source_file": "Ophth_Vitals_P032.csv"}
+            ],
+            "meds": [
+                {"medicine_name": "Atorvastatin", "strength": "20 mg", "dosage": "1 tablet", "frequency": "Once nightly", "duration": "90 days", "prescription_date": "2026-11-29", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "Ophth_Rx_P032.xlsx"},
+                {"medicine_name": "Metformin", "strength": "500 mg", "dosage": "1 tablet", "frequency": "Twice daily", "duration": "90 days", "prescription_date": "2026-11-29", "prescribing_doctor": "Dr. Sarah Smith", "status": "Active", "source_file": "Ophth_Rx_P032.xlsx"},
+            ],
+            "inpatient": [],
+            "appts": [],
+            "billing": []
+        },
+    ]
+
+    data_agent = PatientDataManagementAgent(db)
+    for case in extended_cases:
+        p_info = case["patient"]
+        pid = p_info["id"]
+        if not db.query(Patient).filter(Patient.id == pid).first():
+            db.add(Patient(
+                id=pid,
+                first_name=p_info["first_name"],
+                last_name=p_info["last_name"],
+                full_name=p_info["full_name"],
+                dob=p_info["dob"],
+                age=p_info["age"],
+                gender=p_info["gender"],
+                contact_phone=p_info["contact_phone"],
+                email=p_info["email"],
+                address=p_info["address"],
+                blood_group=p_info["blood_group"],
+                emergency_contact=p_info["emergency_contact"],
+                allergies=p_info["allergies"],
+                chronic_conditions=p_info["chronic_conditions"],
+                registration_date=p_info["registration_date"],
+                created_at=datetime.utcnow()
+            ))
+            db.flush()
+
+            db.add(RegistrationRecord(
+                patient_id=pid,
+                name=p_info["full_name"],
+                dob=p_info["dob"],
+                gender=p_info["gender"],
+                registration_date=p_info["registration_date"],
+                contact_number=p_info["contact_phone"],
+                address=p_info["address"],
+                raw_data_json=json.dumps({"uhid": f"UHID-2026-{pid[1:]}", "source": "extended_seed"}),
+                source_file=f"Registration_{pid}.csv",
+                created_at=datetime.utcnow()
+            ))
+
+            for lab in case["labs"]:
+                db.add(LaboratoryRecord(patient_id=pid, created_at=datetime.utcnow(), **lab))
+            for rad in case["rads"]:
+                db.add(RadiologyRecord(patient_id=pid, created_at=datetime.utcnow(), **rad))
+            for nurs in case["nursing"]:
+                db.add(NursingRecord(patient_id=pid, created_at=datetime.utcnow(), **nurs))
+            for med in case["meds"]:
+                db.add(PharmacyRecord(patient_id=pid, route="Oral", created_at=datetime.utcnow(), **med))
+            for appt in case["appts"]:
+                db.add(AppointmentRecord(patient_id=pid, created_at=datetime.utcnow(), **appt))
+            for inp in case["inpatient"]:
+                db.add(InpatientRecord(patient_id=pid, created_at=datetime.utcnow(), **inp))
+            for bill in case["billing"]:
+                db.add(BillingRecord(patient_id=pid, created_at=datetime.utcnow(), **bill))
+            db.commit()
+
+        if not db.query(UnifiedPatientRecord).filter(UnifiedPatientRecord.patient_id == pid).first():
+            data_agent.consolidate_unified_record(pid)
+
+
 if __name__ == "__main__":
     generate_department_files()
     db = SessionLocal()
     try:
         seed_database(db)
+        seed_extended_hospital_cases(db)
         print("HOSPIQ synthetic data generated and seeded successfully!")
     finally:
         db.close()

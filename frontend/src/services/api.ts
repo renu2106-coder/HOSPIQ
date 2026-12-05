@@ -1,7 +1,7 @@
 import {
   AuthToken, User, Patient, UnifiedPatientRecord, ClinicalDocument,
   DocumentVersion, ValidationResult, DepartmentAlert, CorrectionRequest,
-  PatientIssue, UploadedFile, AuditLog, AgentExecution, DashboardStats,
+  PatientIssue, UploadedFile, UploadPermissions, AuditLog, AgentExecution, DashboardStats,
   LLMStatus
 } from '../types';
 
@@ -103,7 +103,19 @@ export const api = {
         method: 'PUT',
         body: JSON.stringify(data),
       }),
-    review: (id: number, data: { action: 'APPROVE' | 'REJECT'; doctor_notes?: string; is_emergency?: boolean; emergency_override_reason?: string }) =>
+    review: (
+      id: number,
+      data: {
+        action: 'APPROVE' | 'REJECT' | 'COSIGN_EMERGENCY';
+        doctor_notes?: string;
+        is_emergency?: boolean;
+        emergency_override_reason?: string;
+        emergency_category?: string;
+        emergency_pin?: string;
+        patient_id_confirm?: string;
+        field_vitals?: string;
+      }
+    ) =>
       request<ClinicalDocument>(`/documents/${id}/review`, {
         method: 'POST',
         body: JSON.stringify(data),
@@ -154,20 +166,24 @@ export const api = {
   },
 
   uploads: {
-    uploadFile: (file: File, department: string, autoSync: boolean = true) => {
+    uploadFile: (file: File, department: string, autoSync: boolean = true, targetPatientId?: string) => {
       const formData = new FormData();
       formData.append('file', file);
       formData.append('department', department);
       formData.append('auto_sync', autoSync ? 'true' : 'false');
+      if (targetPatientId && targetPatientId.trim()) {
+        formData.append('target_patient_id', targetPatientId.trim());
+      }
       return request<UploadedFile>('/uploads', {
         method: 'POST',
         body: formData,
       });
     },
-    ingestText: (data: { text: string; department: string; filename?: string }) =>
+    ingestText: (data: { text: string; department: string; filename?: string; target_patient_id?: string }) =>
       request<{
         success: boolean;
         uploaded_file_id: number;
+        uploaded_file?: UploadedFile;
         matched_patient_id: string | null;
         normalized_text: string;
         sync_summary: {
@@ -175,8 +191,32 @@ export const api = {
           patients_affected: string[];
           patients_reconciled: string[];
           departments_affected: string[];
+          patient_details?: any[];
         };
       }>('/uploads/ingest-text', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    linkAndSync: (
+      fileId: number,
+      data: {
+        target_patient_id?: string;
+        patient_name?: string;
+        clinical_text?: string;
+        department?: string;
+      }
+    ) =>
+      request<{
+        success: boolean;
+        matched_patient_id: string | null;
+        sync_summary: {
+          records_ingested: number;
+          patients_affected: string[];
+          patients_reconciled: string[];
+          departments_affected: string[];
+          patient_details?: any[];
+        };
+      }>(`/uploads/${fileId}/link-and-sync`, {
         method: 'POST',
         body: JSON.stringify(data),
       }),
@@ -184,6 +224,8 @@ export const api = {
       request<any>(`/uploads/${fileId}/auto-sync`, { method: 'POST' }),
     autoSyncAll: () =>
       request<any>('/uploads/auto-sync-all', { method: 'POST' }),
+    getPermissions: () =>
+      request<UploadPermissions>('/uploads/permissions'),
     getNormalizedText: (fileId: number) =>
       request<any>(`/uploads/${fileId}/normalized-text`),
     list: (department?: string) =>

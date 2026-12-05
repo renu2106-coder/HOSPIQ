@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/patients", tags=["Patients"])
 @router.get("", response_model=List[PatientOut])
 def list_or_search_patients(
     query: Optional[str] = Query(None, description="Search by ID, Name, Phone, or Email"),
-    limit: int = 50,
+    limit: int = 100,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
@@ -139,7 +139,7 @@ def reconsolidate_unified_record(
         details=result
     )
 
-    return results
+    return result
 
 
 @router.get("/{patient_id}/fhir")

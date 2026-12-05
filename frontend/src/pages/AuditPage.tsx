@@ -6,7 +6,11 @@ import {
   UserCheck, Lock, ArrowDownToLine, Clock, LogIn, LogOut, KeyRound
 } from 'lucide-react';
 
-export const AuditPage: React.FC = () => {
+interface AuditPageProps {
+  dbRevision?: number;
+}
+
+export const AuditPage: React.FC<AuditPageProps> = ({ dbRevision = 0 }) => {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [scope, setScope] = useState<{ user_id: number; full_name: string; role: string; is_master_admin: boolean; scope_description: string } | null>(null);
@@ -39,7 +43,7 @@ export const AuditPage: React.FC = () => {
 
   useEffect(() => {
     fetchLogs();
-  }, [selectedAction, selectedEntity, selectedStatus]);
+  }, [selectedAction, selectedEntity, selectedStatus, dbRevision]);
 
   const actions = [
     'ALL',
@@ -48,15 +52,26 @@ export const AuditPage: React.FC = () => {
     '2FA_CHALLENGE_ISSUED',
     'LOGIN_SUCCESS',
     'LOGIN_FAILED',
+    'FILE_UPLOADED_AND_DATABASE_SYNCED',
+    'DIGITALIZED_TEXT_INGESTED_AND_SYNCED',
+    'UPLOADED_FILE_LINKED_AND_SYNCED',
+    'DATABASE_AUTOMATED_SYNC',
+    'DATABASE_FULL_AUTOMATED_SYNC',
     'DOCUMENT_GENERATED',
     'DOCUMENT_APPROVED',
     'DOCUMENT_REJECTED',
     'DOCUMENT_EDITED',
     'EMERGENCY_DOCUMENT_ISSUED',
-    'DATABASE_AUTOMATED_SYNC',
+    'EMERGENCY_OVERRIDE_COSIGNED',
+    'EMERGENCY_OVERRIDE_DENIED',
+    'UNAUTHORIZED_DOCUMENT_GENERATION',
     'PATIENT_CONSOLIDATED',
     'FILE_UPLOADED',
-    'CORRECTION_REQUESTED'
+    'CORRECTION_REQUESTED',
+    'UNAUTHORIZED_ACCESS_ATTEMPT',
+    'UNAUTHORIZED_UPLOAD_ATTEMPT',
+    'UNAUTHORIZED_DEPARTMENT_UPLOAD',
+    'UNAUTHORIZED_FORMAT_UPLOAD'
   ];
 
   const entityTypes = [
@@ -391,6 +406,9 @@ export const AuditPage: React.FC = () => {
                   const isEntry = log.action === 'LOGIN_ENTRY' || log.action === 'LOGIN_SUCCESS';
                   const isExit = log.action === 'LOGOUT_EXIT' || log.action === 'LOGOUT';
                   const is2FA = log.action === '2FA_CHALLENGE_ISSUED';
+                  const isEmergencyOverride = log.action === 'EMERGENCY_DOCUMENT_ISSUED';
+                  const isEmergencyDenied = log.action === 'EMERGENCY_OVERRIDE_DENIED' || log.action === 'UNAUTHORIZED_DOCUMENT_GENERATION';
+                  const isEmergencyCosign = log.action === 'EMERGENCY_OVERRIDE_COSIGNED';
 
                   return (
                     <tr key={log.id} style={{ cursor: 'pointer' }} onClick={() => setSelectedLog(log)}>
@@ -461,6 +479,51 @@ export const AuditPage: React.FC = () => {
                             <KeyRound size={12} />
                             <span>2FA CHALLENGE</span>
                           </span>
+                        ) : isEmergencyOverride ? (
+                          <span style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            backgroundColor: '#FFF7ED',
+                            color: '#C2410C',
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            border: '1px solid #FDBA74'
+                          }}>
+                            <span>🚨 EMERGENCY BREAK-GLASS</span>
+                          </span>
+                        ) : isEmergencyCosign ? (
+                          <span style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            backgroundColor: '#ECFDF5',
+                            color: '#047857',
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            border: '1px solid #6EE7B7'
+                          }}>
+                            <span>🩺 DOCTOR CO-SIGN</span>
+                          </span>
+                        ) : isEmergencyDenied ? (
+                          <span style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            backgroundColor: '#FEF2F2',
+                            color: '#B91C1C',
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            border: '1px solid #FECACA'
+                          }}>
+                            <span>🛑 OVERRIDE BLOCKED</span>
+                          </span>
                         ) : (
                           <span style={{
                             fontSize: '11.5px',
@@ -515,6 +578,18 @@ export const AuditPage: React.FC = () => {
                                 • 2FA OK
                               </span>
                             )}
+                          </div>
+                        ) : isEmergencyOverride ? (
+                          <div style={{ fontSize: '12px', color: '#9A3412', fontWeight: 600 }}>
+                            Patient {details.patient_id || log.entity_id} • {details.emergency_category || 'Acute Triage'} — &quot;{details.emergency_override || details.notes}&quot;
+                          </div>
+                        ) : isEmergencyCosign ? (
+                          <div style={{ fontSize: '12px', color: '#065F46', fontWeight: 600 }}>
+                            Co-Signed Document #{details.document_id || log.entity_id} ({details.patient_id}) by {details.cosigned_by || 'Doctor'}
+                          </div>
+                        ) : isEmergencyDenied ? (
+                          <div style={{ fontSize: '12px', color: '#B91C1C', fontWeight: 600 }}>
+                            {details.denial_reason || details.reason || log.details_json}
                           </div>
                         ) : (
                           <div
@@ -659,6 +734,40 @@ export const AuditPage: React.FC = () => {
                           🛡️ Authenticated with Two-Step Verification
                         </div>
                       )}
+                    </div>
+                  );
+                }
+                if (selectedLog.action === 'EMERGENCY_DOCUMENT_ISSUED') {
+                  return (
+                    <div style={{
+                      backgroundColor: '#FFF7ED',
+                      border: '1px solid #FDBA74',
+                      borderRadius: '8px',
+                      padding: '14px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '5px'
+                    }}>
+                      <div style={{ fontSize: '12px', fontWeight: 800, color: '#9A3412', textTransform: 'uppercase' }}>
+                        🚨 EMS Break-Glass Emergency Issuance Recorded
+                      </div>
+                      <div style={{ fontSize: '12.5px', color: '#1E293B' }}>
+                        <strong>Paramedic:</strong> {details.paramedic_name || 'EMS Personnel'} | <strong>Patient:</strong> {details.patient_id || selectedLog.entity_id}
+                      </div>
+                      <div style={{ fontSize: '12.5px', color: '#1E293B' }}>
+                        <strong>Condition:</strong> {details.emergency_category || 'Acute Field Emergency'}
+                      </div>
+                      <div style={{ fontSize: '12.5px', color: '#1E293B' }}>
+                        <strong>Clinical Justification:</strong> {details.emergency_override || details.notes}
+                      </div>
+                      {details.field_vitals && (
+                        <div style={{ fontSize: '12.5px', color: '#1E293B' }}>
+                          <strong>Field Vitals:</strong> {details.field_vitals}
+                        </div>
+                      )}
+                      <div style={{ fontSize: '12px', color: '#C2410C', fontWeight: 700 }}>
+                        Alert Raised: {details.alert_id || 'Critical Physician Review Alert'} • Status: {details.doctor_cosign_status || 'Pending Physician Co-Sign'}
+                      </div>
                     </div>
                   );
                 }

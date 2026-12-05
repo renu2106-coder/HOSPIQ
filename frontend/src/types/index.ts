@@ -161,9 +161,38 @@ export interface UploadedFile {
   validation_status: string;
   extracted_text?: string | null;
   patient_id_matched?: string | null;
+  matched_patient_name?: string | null;
+  matched_patient_age?: number | null;
+  matched_patient_gender?: string | null;
+  matched_patient_dob?: string | null;
+  matched_patient_phone?: string | null;
+  matched_patient_blood_group?: string | null;
+  matched_patient_address?: string | null;
+  uploaded_by_name?: string | null;
+  uploaded_by_username?: string | null;
+  uploaded_by_role?: string | null;
   record_count: number;
+  sync_summary?: {
+    records_ingested?: number;
+    records_inserted?: number;
+    patients_updated_count?: number;
+    patients_created_count?: number;
+    patients_affected?: string[];
+    departments_affected?: string[];
+    patient_details?: any[];
+  } | null;
   error_message?: string | null;
   uploaded_at: string;
+}
+
+export interface UploadPermissions {
+  role: string;
+  can_upload: boolean;
+  can_full_sync: boolean;
+  allowed_extensions: string[];
+  allowed_departments: string[];
+  blocked_target_departments: string[];
+  description: string;
 }
 
 export interface AuditLog {

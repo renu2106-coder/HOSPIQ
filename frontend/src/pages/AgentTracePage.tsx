@@ -60,12 +60,12 @@ export const AgentTracePage: React.FC = () => {
 
   const handleConsolidateAll = async () => {
     setActionLoading(true);
-    setActionMessage({ type: 'info', text: 'Orchestrator Agent running batch consolidation across all 15 patient records...' });
+    setActionMessage({ type: 'info', text: 'Orchestrator Agent running batch consolidation across all database patient records...' });
     try {
       const res = await api.agents.consolidateAll();
       setActionMessage({
         type: 'success',
-        text: `Batch consolidation succeeded: ${res.consolidated_count || 15} patient records consolidated into Unified Patient Database.`
+        text: `Batch consolidation succeeded: ${res.patients_processed ?? res.results?.length ?? 0} patient records consolidated into Unified Patient Database.`
       });
       fetchStatusAndExecutions();
     } catch (err: any) {

@@ -1,4 +1,5 @@
-from typing import List, Dict, Any, Optional
+import re
+from typing import List, Dict, Any, Optional, Tuple
 from sqlalchemy.orm import Session
 from backend.models.models import (
     Patient, RegistrationRecord, LaboratoryRecord, PharmacyRecord,
@@ -7,8 +8,17 @@ from backend.models.models import (
 from backend.skills.data_normalization_skill import normalize_date
 
 
+def _parse_bp(bp_str: Optional[str]) -> Optional[Tuple[int, int]]:
+    if not bp_str:
+        return None
+    m = re.search(r'(\d{2,3})\s*/\s*(\d{2,3})', str(bp_str))
+    if not m:
+        return None
+    return int(m.group(1)), int(m.group(2))
+
+
 def detect_patient_conflicts(db: Session, patient_id: str) -> List[Dict[str, Any]]:
-    """Analyzes cross-department records for discrepancies, critical labs, and urgent radiology findings."""
+    """Analyzes cross-department records for discrepancies, conflicting vitals/labs, and urgent radiology findings."""
     clean_id = patient_id.strip().upper()
     conflicts: List[Dict[str, Any]] = []
 
@@ -28,18 +38,18 @@ def detect_patient_conflicts(db: Session, patient_id: str) -> List[Dict[str, Any
                     "department": "Registration",
                     "field": "dob",
                     "patient_id": clean_id,
-                    "description": f"Date of Birth conflict: Primary record has '{patient.dob}', whereas Registration source '{reg.source_file}' lists '{reg.dob}'.",
+                    "description": f"Date of Birth conflict: Primary record has '{norm_patient_dob}', whereas Registration source '{reg.source_file}' lists '{norm_reg_dob}'.",
                     "priority": "High",
-                    "original_value": patient.dob,
-                    "conflicting_value": reg.dob
+                    "original_value": norm_patient_dob,
+                    "conflicting_value": norm_reg_dob
                 })
 
-    # 2. Check Laboratory anomalies, blood group mismatches, and abnormal flags
+    # 2. Check Laboratory anomalies, blood group mismatches, and conflicting repeat measurements
     lab_records = db.query(LaboratoryRecord).filter(LaboratoryRecord.patient_id == clean_id).all()
+    seen_lab_numeric: Dict[str, Tuple[LaboratoryRecord, float]] = {}
     for lab in lab_records:
-        # Check blood type test conflict with patient profile if present
         if "blood" in lab.test_name.lower() or "abo" in lab.test_name.lower():
-            if patient.blood_group and lab.result_value:
+            if patient.blood_group and patient.blood_group != "Not Documented" and lab.result_value:
                 clean_lab_bg = lab.result_value.strip().upper().replace("POSITIVE", "+").replace("NEGATIVE", "-")
                 clean_pat_bg = patient.blood_group.strip().upper().replace("POSITIVE", "+").replace("NEGATIVE", "-")
                 if clean_lab_bg != clean_pat_bg:
@@ -54,7 +64,6 @@ def detect_patient_conflicts(db: Session, patient_id: str) -> List[Dict[str, Any
                         "conflicting_value": lab.result_value
                     })
 
-        # Check missing reference ranges for numerical tests
         if not lab.reference_range and lab.test_name.lower() not in ("blood group", "rh factor", "urinalysis color"):
             conflicts.append({
                 "category": "Missing Laboratory Information",
@@ -67,24 +76,44 @@ def detect_patient_conflicts(db: Session, patient_id: str) -> List[Dict[str, Any
                 "conflicting_value": lab.result_value
             })
 
-        # Highlight abnormal lab values requiring clinician review
         if lab.is_abnormal:
             conflicts.append({
                 "category": "Abnormal Laboratory Result",
                 "department": "Laboratory",
                 "field": lab.test_name,
                 "patient_id": clean_id,
-                "description": f"Abnormal Lab Finding — {lab.test_name}: '{lab.result_value} {lab.unit or ''}' (Ref: {lab.reference_range or 'N/A'}) from {lab.source_file or 'LIS'}.",
+                "description": f"Abnormal Lab Finding - {lab.test_name}: '{lab.result_value} {lab.unit or ''}' (Ref: {lab.reference_range or 'N/A'}) from {lab.source_file or 'LIS'}.",
                 "priority": "High",
                 "original_value": lab.reference_range,
                 "conflicting_value": lab.result_value
             })
 
-    # 3. Check Radiology critical / high-priority findings (respecting negations like 'no acute fracture')
+        # Flag divergent quantitative values for the same test across separate lab sources
+        num_m = re.search(r'([0-9]+(?:\.[0-9]+)?)', str(lab.result_value or "").replace(",", ""))
+        if num_m:
+            val_f = float(num_m.group(1))
+            tkey = re.sub(r'[^a-z]', '', lab.test_name.lower())
+            if tkey in seen_lab_numeric:
+                prev_lab, prev_val = seen_lab_numeric[tkey]
+                denom = max(abs(prev_val), 1.0)
+                if abs(val_f - prev_val) / denom >= 0.25 and abs(val_f - prev_val) >= 1.5:
+                    conflicts.append({
+                        "category": "Conflicting Laboratory Reading",
+                        "department": "Laboratory",
+                        "field": lab.test_name,
+                        "patient_id": clean_id,
+                        "description": f"Discrepant {lab.test_name} measurements: '{prev_lab.result_value} {prev_lab.unit or ''}' ({prev_lab.source_file}) vs '{lab.result_value} {lab.unit or ''}' ({lab.source_file}).",
+                        "priority": "High",
+                        "original_value": str(prev_lab.result_value),
+                        "conflicting_value": str(lab.result_value)
+                    })
+            else:
+                seen_lab_numeric[tkey] = (lab, val_f)
+
+    # 3. Check Radiology critical / high-priority findings (respecting clinical negations)
     rad_records = db.query(RadiologyRecord).filter(RadiologyRecord.patient_id == clean_id).all()
     for rad in rad_records:
         combined_rad = f"{rad.report_findings or ''} {rad.impression or ''}".lower()
-        # Mask common radiology negation clauses before pathology matching
         pos_rad = combined_rad
         for neg_pat in (
             "no acute fracture", "no fracture", "no evidence of fracture", "without fracture",
@@ -116,7 +145,53 @@ def detect_patient_conflicts(db: Session, patient_id: str) -> List[Dict[str, Any
                 "conflicting_value": rad.impression or rad.report_findings
             })
 
-    # 4. Check Pharmacy medication consistency
+    # 4. Check Nursing Vitals discrepancies (e.g. BP 140/90 vs 160/100 across encounters/uploads)
+    nursing_records = db.query(NursingRecord).filter(NursingRecord.patient_id == clean_id).all()
+    parsed_bps: List[Tuple[NursingRecord, int, int]] = []
+    for n in nursing_records:
+        bp_tuple = _parse_bp(n.vital_bp)
+        if bp_tuple:
+            parsed_bps.append((n, bp_tuple[0], bp_tuple[1]))
+            if bp_tuple[0] >= 160 or bp_tuple[1] >= 100:
+                conflicts.append({
+                    "category": "Critical Vital Reading",
+                    "department": "Nursing",
+                    "field": "vital_bp",
+                    "patient_id": clean_id,
+                    "description": f"Stage 2 Hypertensive Reading: BP {n.vital_bp} recorded in '{n.source_file or 'Ward Station'}' ({n.recorded_at or 'Recent'}).",
+                    "priority": "High",
+                    "original_value": "< 140/90 mmHg",
+                    "conflicting_value": str(n.vital_bp)
+                })
+        if n.vital_spo2 is not None and n.vital_spo2 < 92:
+            conflicts.append({
+                "category": "Critical Vital Reading",
+                "department": "Nursing",
+                "field": "vital_spo2",
+                "patient_id": clean_id,
+                "description": f"Hypoxemia Alert: SpO2 dropped to {n.vital_spo2}% in '{n.source_file or 'Ward Station'}'.",
+                "priority": "Critical",
+                "original_value": ">= 95%",
+                "conflicting_value": f"{n.vital_spo2}%"
+            })
+
+    if len(parsed_bps) >= 2:
+        base_n, base_sys, base_dia = parsed_bps[0]
+        for other_n, o_sys, o_dia in parsed_bps[1:]:
+            if abs(o_sys - base_sys) >= 15 or abs(o_dia - base_dia) >= 10:
+                conflicts.append({
+                    "category": "Conflicting Vital Signs",
+                    "department": "Nursing",
+                    "field": "vital_bp",
+                    "patient_id": clean_id,
+                    "description": f"Blood Pressure discrepancy across sources: '{base_n.vital_bp}' ({base_n.source_file or 'Ward'}) vs '{other_n.vital_bp}' ({other_n.source_file or 'Upload'}).",
+                    "priority": "High",
+                    "original_value": str(base_n.vital_bp),
+                    "conflicting_value": str(other_n.vital_bp)
+                })
+                break
+
+    # 5. Check Pharmacy medication consistency
     pharm_records = db.query(PharmacyRecord).filter(PharmacyRecord.patient_id == clean_id).all()
     seen_meds: Dict[str, PharmacyRecord] = {}
     for p in pharm_records:
@@ -137,7 +212,7 @@ def detect_patient_conflicts(db: Session, patient_id: str) -> List[Dict[str, Any
         else:
             seen_meds[base_name] = p
 
-    # 5. Check Allergy vs Medication contraindications if known
+    # 6. Check Allergy vs Medication contraindications
     if patient.allergies:
         allergy_text = patient.allergies.lower()
         for p in pharm_records:

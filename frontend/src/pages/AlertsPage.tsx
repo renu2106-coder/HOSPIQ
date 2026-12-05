@@ -8,9 +8,10 @@ import {
 
 interface AlertsPageProps {
   currentRole: string;
+  dbRevision?: number;
 }
 
-export const AlertsPage: React.FC<AlertsPageProps> = ({ currentRole }) => {
+export const AlertsPage: React.FC<AlertsPageProps> = ({ currentRole, dbRevision = 0 }) => {
   const [alerts, setAlerts] = useState<DepartmentAlert[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('');
@@ -30,7 +31,7 @@ export const AlertsPage: React.FC<AlertsPageProps> = ({ currentRole }) => {
 
   useEffect(() => {
     loadAlerts();
-  }, [statusFilter, priorityFilter]);
+  }, [statusFilter, priorityFilter, dbRevision]);
 
   const loadAlerts = async () => {
     setLoading(true);

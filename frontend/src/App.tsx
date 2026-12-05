@@ -18,6 +18,8 @@ import { Activity } from 'lucide-react';
 export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [currentTab, setCurrentTab] = useState<NavTab>('dashboard');
+  const [focusedPatientId, setFocusedPatientId] = useState<string | null>(null);
+  const [dbRevision, setDbRevision] = useState<number>(0);
   const [llmStatus, setLlmStatus] = useState<LLMStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [showTutorial, setShowTutorial] = useState(false);
@@ -152,35 +154,52 @@ export function App() {
           maxHeight: 'calc(100vh - 64px)'
         }}>
           {currentTab === 'hub' && (
-            <AgenticHubPage currentRole={user.role} />
+            <AgenticHubPage
+              currentRole={user.role}
+              initialPatientId={focusedPatientId}
+              patientIdScoped={user.patient_id}
+              dbRevision={dbRevision}
+              onDatabaseSynced={() => setDbRevision((r) => r + 1)}
+            />
           )}
 
           {currentTab === 'dashboard' && (
-            <DashboardPage user={user} onNavigate={setCurrentTab} />
+            <DashboardPage user={user} onNavigate={setCurrentTab} dbRevision={dbRevision} />
           )}
 
           {currentTab === 'patients' && (
-            <PatientsPage currentRole={user.role} />
+            <PatientsPage currentRole={user.role} initialPatientId={focusedPatientId} dbRevision={dbRevision} />
           )}
 
           {currentTab === 'documents' && (
-            <DocumentationPage currentRole={user.role} />
+            <DocumentationPage
+              currentRole={user.role}
+              dbRevision={dbRevision}
+              onDatabaseSynced={() => setDbRevision((r) => r + 1)}
+            />
           )}
 
-          {currentTab === 'uploads' && (
-            <UploadsPage />
+          {currentTab === 'uploads' && user.role !== 'Patient' && (
+            <UploadsPage
+              currentRole={user.role}
+              onOpenPatient={(patientId, tab) => {
+                setFocusedPatientId(patientId);
+                setCurrentTab(tab);
+              }}
+              onDatabaseSynced={() => setDbRevision((r) => r + 1)}
+            />
           )}
 
-          {currentTab === 'alerts' && (
-            <AlertsPage currentRole={user.role} />
+          {currentTab === 'alerts' && user.role !== 'Patient' && (
+            <AlertsPage currentRole={user.role} dbRevision={dbRevision} />
           )}
 
-          {currentTab === 'corrections' && (
+          {currentTab === 'corrections' && user.role !== 'Patient' && (
             <CorrectionsPage currentRole={user.role} />
           )}
 
-          {currentTab === 'audit' && (
-            <AuditPage />
+          {currentTab === 'audit' && ['Hospital Administrator', 'Doctor', 'Nurse', 'Paramedic'].includes(user.role) && (
+            <AuditPage dbRevision={dbRevision} />
           )}
         </main>
       </div>

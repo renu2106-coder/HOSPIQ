@@ -95,23 +95,23 @@ export const PersonalizedTutorialModal: React.FC<PersonalizedTutorialModalProps>
               ]
             },
             {
-              title: 'Clinical Summary Editing & Preparation',
-              badge: 'Step 2: EMS Documentation',
-              description: 'Generate and edit clinical encounter summaries reflecting immediate field interventions and vital sign trends.',
+              title: 'Acute EMS Handover Drafting',
+              badge: 'Step 2: Safe Handover Scope',
+              description: 'Draft and edit acute Clinical Summaries, Patient Visit Summaries, and Patient Timelines — automatically staged safely in Pending Doctor Review.',
               highlights: [
-                'Prepare handover notes for receiving hospital physicians',
-                'Edit drafts with paramedic field observations before physician review',
-                'Automatic FHIR data schema generation for emergency records'
+                'Prepare clear receiving handover notes with field observations',
+                'Physician-controlled Discharge Summaries & Medication orders stay locked',
+                'Approved records cannot be casually overwritten by field staff'
               ]
             },
             {
-              title: 'Extreme Emergency Direct Attestation',
-              badge: 'Step 3: Life-Critical Protocol',
-              description: 'Under severe, time-critical life emergencies, paramedics can directly issue documentation with logged justification.',
+              title: 'Guarded Break-Glass Emergency Protocol',
+              badge: 'Step 3: 3-Step Safety Gate',
+              description: 'Emergency Direct Issue stays safely locked behind a 3-Step Break-Glass check so it is only used during true life-critical emergencies.',
               highlights: [
-                'Bypasses physician queue only in extreme emergency triage scenarios',
-                'Mandatory justification input required for accountability',
-                'Immediately flagged in audit trail with high-priority notice'
+                'Requires selecting Critical Condition + 15-char Reason + Patient ID + EMS PIN (9110)',
+                'Immediately logs your identity in Dashboard & Audit Trail',
+                'Automatically raises a Critical Alert for Attending Doctor Co-Sign'
               ]
             },
             {

@@ -2,17 +2,28 @@ import React, { useEffect, useState } from 'react';
 import { ClinicalDocument, ValidationResult, ValidationCheck, DocumentVersion } from '../types';
 import { api } from '../services/api';
 import { ClinicalReportViewer } from '../components/ClinicalReportViewer';
+import {
+  EmergencyBreakGlassModal,
+  EMS_ALLOWED_DOC_TYPES,
+  BreakGlassSubmitPayload,
+} from '../components/EmergencyBreakGlassModal';
 import { stripReportMarkdown } from '../utils/formatClinicalReport';
 import {
   FileText, Sparkles, CheckCircle2, AlertTriangle, XCircle,
-  Clock, Edit3, Check, X, History, ArrowRight, ShieldCheck, Stethoscope
+  Clock, Edit3, Check, X, History, ArrowRight, ShieldCheck, Stethoscope, Lock
 } from 'lucide-react';
 
 interface DocumentationPageProps {
   currentRole: string;
+  dbRevision?: number;
+  onDatabaseSynced?: () => void;
 }
 
-export const DocumentationPage: React.FC<DocumentationPageProps> = ({ currentRole }) => {
+export const DocumentationPage: React.FC<DocumentationPageProps> = ({
+  currentRole,
+  dbRevision = 0,
+  onDatabaseSynced,
+}) => {
   const [documents, setDocuments] = useState<ClinicalDocument[]>([]);
   const [selectedDoc, setSelectedDoc] = useState<ClinicalDocument | null>(null);
   const [patientIdInput, setPatientIdInput] = useState('P001');
@@ -23,6 +34,7 @@ export const DocumentationPage: React.FC<DocumentationPageProps> = ({ currentRol
   const [editedContent, setEditedContent] = useState('');
   const [doctorNotes, setDoctorNotes] = useState('');
   const [reviewing, setReviewing] = useState(false);
+  const [showBreakGlassModal, setShowBreakGlassModal] = useState(false);
   const [validationScorecard, setValidationScorecard] = useState<ValidationResult | null>(null);
   const [versions, setVersions] = useState<DocumentVersion[]>([]);
   const [showVersions, setShowVersions] = useState(false);
@@ -31,10 +43,21 @@ export const DocumentationPage: React.FC<DocumentationPageProps> = ({ currentRol
   const isDoctor = currentRole === 'Doctor';
   const isParamedic = currentRole === 'Paramedic';
   const canEdit = isDoctor || isParamedic;
+  const isApprovedDoc = selectedDoc?.validation_status === 'Approved';
+  const isEmergencyIssuedDoc = Boolean(selectedDoc?.doctor_notes?.includes('[EMERGENCY DIRECT ISSUE'));
+  const isEmergencyCosigned = Boolean(
+    selectedDoc?.doctor_notes?.includes('[PHYSICIAN CO-SIGNED') ||
+      selectedDoc?.doctor_notes?.includes('DOCTOR CO-SIGNED')
+  );
+  const isEmsAllowedDoc = Boolean(selectedDoc && EMS_ALLOWED_DOC_TYPES.includes(selectedDoc.doc_type));
+  const canEditSelectedDoc = Boolean(
+    selectedDoc && !isApprovedDoc && (isDoctor || (isParamedic && isEmsAllowedDoc))
+  );
+  const canParamedicBreakGlass = Boolean(selectedDoc && isParamedic && !isApprovedDoc && isEmsAllowedDoc);
 
   useEffect(() => {
     loadDocuments();
-  }, []);
+  }, [dbRevision]);
 
   const loadDocuments = async () => {
     setLoading(true);
@@ -86,6 +109,7 @@ export const DocumentationPage: React.FC<DocumentationPageProps> = ({ currentRol
       });
       await loadDocuments();
       await selectDocument(doc.id);
+      onDatabaseSynced?.();
     } catch (err: any) {
       alert('Generation error: ' + err.message);
     } finally {
@@ -94,32 +118,34 @@ export const DocumentationPage: React.FC<DocumentationPageProps> = ({ currentRol
   };
 
   const handleSaveEdit = async () => {
-    if (!selectedDoc || !canEdit) return;
+    if (!selectedDoc || !canEditSelectedDoc) return;
     try {
       const updated = await api.documents.edit(selectedDoc.id, {
         content: editedContent,
-        change_summary: isParamedic ? 'Paramedic field update and clinical revision.' : 'Physician revision and clinical adjustments.'
+        change_summary: isParamedic ? 'Paramedic field handover draft staged for Doctor Review.' : 'Physician revision and clinical adjustments.'
       });
       setSelectedDoc(updated);
       setIsEditing(false);
       await selectDocument(updated.id);
       await loadDocuments();
+      onDatabaseSynced?.();
     } catch (err: any) {
       alert('Failed to save document revision: ' + err.message);
     }
   };
 
-  const handleReviewAction = async (action: 'APPROVE' | 'REJECT') => {
+  const handleReviewAction = async (action: 'APPROVE' | 'REJECT' | 'COSIGN_EMERGENCY') => {
     if (!selectedDoc || !isDoctor) return;
     setReviewing(true);
     try {
       const reviewed = await api.documents.review(selectedDoc.id, {
         action,
-        doctor_notes: doctorNotes,
+        doctor_notes: doctorNotes || (action === 'COSIGN_EMERGENCY' ? 'Attending Physician verified and co-signed EMS Break-Glass record.' : ''),
       });
       setSelectedDoc(reviewed);
       await selectDocument(reviewed.id);
       await loadDocuments();
+      onDatabaseSynced?.();
     } catch (err: any) {
       alert('Review action failed: ' + err.message);
     } finally {
@@ -127,28 +153,25 @@ export const DocumentationPage: React.FC<DocumentationPageProps> = ({ currentRol
     }
   };
 
-  const handleEmergencyIssue = async () => {
+  const handleEmergencyConfirm = async (payload: BreakGlassSubmitPayload) => {
     if (!selectedDoc || !isParamedic) return;
-    const reason = window.prompt(
-      "EXTREME EMERGENCY DIRECT ISSUANCE:\nEnter Emergency Override Reason (e.g., Critical field triage handover, Cardiac arrest en route):",
-      "Critical Emergency Field Triage Attestation"
-    );
-    if (!reason) return;
-
     setReviewing(true);
     try {
       const reviewed = await api.documents.review(selectedDoc.id, {
         action: 'APPROVE',
         is_emergency: true,
-        emergency_override_reason: reason,
-        doctor_notes: doctorNotes || 'Directly issued by Paramedic under extreme emergency protocol.',
+        emergency_category: payload.emergency_category,
+        emergency_override_reason: payload.emergency_override_reason,
+        patient_id_confirm: payload.patient_id_confirm,
+        emergency_pin: payload.emergency_pin,
+        field_vitals: payload.field_vitals,
+        doctor_notes: doctorNotes || undefined,
       });
+      setShowBreakGlassModal(false);
       setSelectedDoc(reviewed);
       await selectDocument(reviewed.id);
       await loadDocuments();
-      alert('Emergency Document Successfully Direct-Issued!');
-    } catch (err: any) {
-      alert('Emergency issuance failed: ' + err.message);
+      onDatabaseSynced?.();
     } finally {
       setReviewing(false);
     }
@@ -219,12 +242,12 @@ export const DocumentationPage: React.FC<DocumentationPageProps> = ({ currentRol
                 }}
               >
                 <option value="Clinical Summary">Clinical Summary</option>
-                <option value="Laboratory Summary">Laboratory Summary</option>
-                <option value="Discharge Summary">Discharge Summary</option>
                 <option value="Patient Visit Summary">Patient Visit Summary</option>
-                <option value="Patient Education Summary">Patient Education Summary</option>
-                <option value="Medication Explanation">Medication Explanation</option>
                 <option value="Patient Timeline">Patient Timeline</option>
+                {!isParamedic && <option value="Laboratory Summary">Laboratory Summary</option>}
+                {!isParamedic && <option value="Discharge Summary">Discharge Summary</option>}
+                {!isParamedic && <option value="Patient Education Summary">Patient Education Summary</option>}
+                {!isParamedic && <option value="Medication Explanation">Medication Explanation</option>}
               </select>
             </div>
 
@@ -371,14 +394,14 @@ export const DocumentationPage: React.FC<DocumentationPageProps> = ({ currentRol
                     <span>Version History ({versions.length})</span>
                   </button>
 
-                  {canEdit && !isEditing && selectedDoc.validation_status !== 'Approved' && (
+                  {canEditSelectedDoc && !isEditing && (
                     <button
                       onClick={() => setIsEditing(true)}
                       className="btn-secondary"
                       style={{ fontSize: '12px', padding: '6px 12px' }}
                     >
                       <Edit3 size={14} />
-                      <span>{isParamedic ? 'Edit Summary (Paramedic)' : 'Edit Content'}</span>
+                      <span>{isParamedic ? 'Edit Handover Draft (Paramedic)' : 'Edit Content'}</span>
                     </button>
                   )}
                 </div>
@@ -386,107 +409,194 @@ export const DocumentationPage: React.FC<DocumentationPageProps> = ({ currentRol
 
               {/* Review & Attestation Banner */}
               {isDoctor ? (
-                <div style={{
-                  padding: '12px 16px',
-                  backgroundColor: '#F8FAFC',
-                  borderRadius: 'var(--radius-sm)',
-                  border: '1px solid var(--border)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '16px'
-                }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--primary-navy)', marginBottom: '4px' }}>
-                      Physician Attestation & Clinical Review Notes:
-                    </div>
-                    <input
-                      type="text"
-                      value={doctorNotes}
-                      onChange={(e) => setDoctorNotes(e.target.value)}
-                      placeholder="Enter physician sign-off notes or revision rationale..."
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {isApprovedDoc && isEmergencyIssuedDoc && (
+                    <div
                       style={{
-                        width: '100%',
-                        padding: '6px 10px',
+                        padding: '12px 16px',
                         borderRadius: 'var(--radius-sm)',
-                        border: '1px solid var(--border)',
-                        fontSize: '12.5px'
+                        backgroundColor: isEmergencyCosigned ? '#F0FDF4' : '#FEF2F2',
+                        border: `1px solid ${isEmergencyCosigned ? '#86EFAC' : '#FCA5A5'}`,
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '12px',
                       }}
-                    />
-                  </div>
+                    >
+                      <div style={{ fontSize: '12.5px', color: isEmergencyCosigned ? '#166534' : '#991B1B' }}>
+                        <strong>
+                          {isEmergencyCosigned
+                            ? '✓ Emergency Override Verified & Physician Co-Signed'
+                            : '🚨 Paramedic Break-Glass Issuance — Post-Hoc Physician Co-Sign Required'}
+                        </strong>
+                        <div style={{ fontSize: '11.5px', marginTop: '3px', wordBreak: 'break-word' }}>
+                          {selectedDoc.doctor_notes}
+                        </div>
+                      </div>
+                      {!isEmergencyCosigned && (
+                        <button
+                          onClick={() => handleReviewAction('COSIGN_EMERGENCY')}
+                          disabled={reviewing}
+                          className="btn-primary"
+                          style={{
+                            padding: '8px 14px',
+                            fontSize: '12.5px',
+                            backgroundColor: '#059669',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          <CheckCircle2 size={15} />
+                          <span>Co-Sign &amp; Verify Override</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
 
-                  <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
-                    <button
-                      onClick={() => handleReviewAction('APPROVE')}
-                      disabled={reviewing}
-                      className="btn-primary"
-                      style={{ padding: '8px 14px', fontSize: '13px', backgroundColor: 'var(--success)' }}
-                    >
-                      <Check size={16} />
-                      <span>Approve Document</span>
-                    </button>
-                    <button
-                      onClick={() => handleReviewAction('REJECT')}
-                      disabled={reviewing}
-                      className="btn-secondary"
-                      style={{ padding: '8px 14px', fontSize: '13px', color: 'var(--error)' }}
-                    >
-                      <X size={16} />
-                      <span>Reject</span>
-                    </button>
+                  <div style={{
+                    padding: '12px 16px',
+                    backgroundColor: '#F8FAFC',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '16px'
+                  }}>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--primary-navy)', marginBottom: '4px' }}>
+                        Physician Attestation &amp; Clinical Review Notes:
+                      </div>
+                      <input
+                        type="text"
+                        value={doctorNotes}
+                        onChange={(e) => setDoctorNotes(e.target.value)}
+                        placeholder="Enter physician sign-off notes or revision rationale..."
+                        style={{
+                          width: '100%',
+                          padding: '6px 10px',
+                          borderRadius: 'var(--radius-sm)',
+                          border: '1px solid var(--border)',
+                          fontSize: '12.5px'
+                        }}
+                      />
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                      <button
+                        onClick={() => handleReviewAction('APPROVE')}
+                        disabled={reviewing}
+                        className="btn-primary"
+                        style={{ padding: '8px 14px', fontSize: '13px', backgroundColor: 'var(--success)' }}
+                      >
+                        <Check size={16} />
+                        <span>Approve Document</span>
+                      </button>
+                      <button
+                        onClick={() => handleReviewAction('REJECT')}
+                        disabled={reviewing}
+                        className="btn-secondary"
+                        style={{ padding: '8px 14px', fontSize: '13px', color: 'var(--error)' }}
+                      >
+                        <X size={16} />
+                        <span>Reject</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               ) : isParamedic ? (
-                <div style={{
-                  padding: '12px 16px',
-                  backgroundColor: '#FFF7ED',
-                  borderRadius: 'var(--radius-sm)',
-                  border: '1px solid #FED7AA',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '16px'
-                }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#9A3412', marginBottom: '4px' }}>
-                      Paramedic Access • Discharge & Clinical Summary:
+                isApprovedDoc ? (
+                  <div style={{
+                    padding: '12px 16px',
+                    backgroundColor: isEmergencyIssuedDoc ? '#FFF7ED' : '#F0FDF4',
+                    borderRadius: 'var(--radius-sm)',
+                    border: `1px solid ${isEmergencyIssuedDoc ? '#FDBA74' : '#BBF7D0'}`,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '12px',
+                  }}>
+                    <div style={{ fontSize: '12px', color: isEmergencyIssuedDoc ? '#9A3412' : '#166534' }}>
+                      <div style={{ fontWeight: 800 }}>
+                        {isEmergencyIssuedDoc
+                          ? isEmergencyCosigned
+                            ? '✓ Emergency Break-Glass Issued & Verified by Physician'
+                            : '🚨 Emergency Break-Glass Issued — Logged & Awaiting Physician Co-Sign'
+                          : '✓ Approved & Clinically Locked Document'}
+                      </div>
+                      <div style={{ marginTop: '3px', fontSize: '11.5px' }}>
+                        {isEmergencyIssuedDoc
+                          ? selectedDoc.doctor_notes
+                          : 'This document is already approved. Routine edits and emergency bypass controls are locked.'}
+                      </div>
                     </div>
-                    <div style={{ fontSize: '11.5px', color: '#C2410C', marginBottom: '6px' }}>
-                      You can edit this summary. Routine reviews are approved by Doctors. In extreme emergency conditions, you can directly issue this document below.
-                    </div>
-                    <input
-                      type="text"
-                      value={doctorNotes}
-                      onChange={(e) => setDoctorNotes(e.target.value)}
-                      placeholder="Optional paramedic field notes..."
-                      style={{
-                        width: '100%',
-                        padding: '6px 10px',
-                        borderRadius: 'var(--radius-sm)',
-                        border: '1px solid #FED7AA',
-                        fontSize: '12.5px',
-                        backgroundColor: '#FFFFFF'
-                      }}
-                    />
+                    <span className="badge badge-success" style={{ flexShrink: 0 }}>
+                      <Lock size={12} style={{ marginRight: '4px' }} /> Locked
+                    </span>
                   </div>
+                ) : !isEmsAllowedDoc ? (
+                  <div style={{
+                    padding: '12px 16px',
+                    backgroundColor: '#F8FAFC',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border)',
+                    fontSize: '12px',
+                    color: 'var(--secondary-text)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                  }}>
+                    <ShieldCheck size={16} color="var(--primary-navy)" />
+                    <span>
+                      <strong>Routine Governance Scope:</strong> <strong>{selectedDoc.doc_type}</strong> requires Attending Doctor approval and cannot be edited or Break-Glass issued by Paramedic role.
+                    </span>
+                  </div>
+                ) : (
+                  <div style={{
+                    padding: '12px 16px',
+                    backgroundColor: '#F8FAFC',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid #CBD5E1',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '16px',
+                    flexWrap: 'wrap',
+                  }}>
+                    <div style={{ flex: 1, minWidth: '240px' }}>
+                      <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--primary-navy)', marginBottom: '2px' }}>
+                        Standard EMS Handover Rule (Doctor Review First)
+                      </div>
+                      <div style={{ fontSize: '11.5px', color: 'var(--secondary-text)', lineHeight: 1.4 }}>
+                        Click <strong>Edit Handover Draft</strong> above for normal updates — your draft safely stays in <strong>Pending Doctor Review</strong>. Only unlock Break-Glass if waiting for a Doctor risks patient life (PIN + 15-char reason + Audit &amp; Alert logged).
+                      </div>
+                    </div>
 
-                  <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
-                    <button
-                      onClick={handleEmergencyIssue}
-                      disabled={reviewing}
-                      className="btn-primary"
-                      style={{
-                        padding: '8px 14px',
-                        fontSize: '13px',
-                        backgroundColor: '#EA580C',
-                        borderColor: '#C2410C'
-                      }}
-                    >
-                      <Check size={16} />
-                      <span>⚡ Extreme Emergency Direct Issue</span>
-                    </button>
+                    {canParamedicBreakGlass && (
+                      <button
+                        type="button"
+                        onClick={() => setShowBreakGlassModal(true)}
+                        disabled={reviewing}
+                        style={{
+                          padding: '8px 14px',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          backgroundColor: '#FFFFFF',
+                          color: '#9A3412',
+                          border: '1px solid #FDBA74',
+                          borderRadius: 'var(--radius-sm)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          cursor: 'pointer',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Lock size={14} color="#EA580C" />
+                        <span>Unlock Break-Glass Protocol</span>
+                      </button>
+                    )}
                   </div>
-                </div>
+                )
               ) : (
                 <div style={{
                   padding: '10px 14px',
@@ -630,6 +740,18 @@ export const DocumentationPage: React.FC<DocumentationPageProps> = ({ currentRol
           </div>
         )}
       </div>
+
+      {selectedDoc && (
+        <EmergencyBreakGlassModal
+          isOpen={showBreakGlassModal}
+          onClose={() => setShowBreakGlassModal(false)}
+          patientId={selectedDoc.patient_id}
+          docTitle={selectedDoc.title}
+          docType={selectedDoc.doc_type}
+          submitting={reviewing}
+          onConfirm={handleEmergencyConfirm}
+        />
+      )}
     </div>
   );
 };

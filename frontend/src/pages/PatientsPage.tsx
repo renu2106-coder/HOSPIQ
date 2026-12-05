@@ -8,9 +8,15 @@ import {
 
 interface PatientsPageProps {
   currentRole: string;
+  initialPatientId?: string | null;
+  dbRevision?: number;
 }
 
-export const PatientsPage: React.FC<PatientsPageProps> = ({ currentRole }) => {
+export const PatientsPage: React.FC<PatientsPageProps> = ({
+  currentRole,
+  initialPatientId,
+  dbRevision = 0,
+}) => {
   const [patients, setPatients] = useState<Patient[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
@@ -23,7 +29,16 @@ export const PatientsPage: React.FC<PatientsPageProps> = ({ currentRole }) => {
 
   useEffect(() => {
     fetchPatients();
-  }, [searchQuery]);
+    if (selectedPatientId && dbRevision > 0) {
+      handleSelectPatient(selectedPatientId);
+    }
+  }, [searchQuery, dbRevision]);
+
+  useEffect(() => {
+    if (initialPatientId) {
+      handleSelectPatient(initialPatientId);
+    }
+  }, [initialPatientId]);
 
   const fetchPatients = async () => {
     setLoading(true);

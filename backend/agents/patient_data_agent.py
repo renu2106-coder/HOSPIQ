@@ -13,6 +13,14 @@ from backend.models.models import (
 from backend.skills.data_normalization_skill import normalize_record_dict, normalize_date
 from backend.skills.duplicate_detection_skill import detect_duplicate_records
 from backend.skills.conflict_detection_skill import detect_patient_conflicts
+from backend.tools.patient_tools import (
+    search_patient as tool_search_patient,
+    create_patient as tool_create_patient,
+    insert_lab_result as tool_insert_lab_result,
+    insert_vital as tool_insert_vital,
+    insert_medication as tool_insert_medication,
+    update_patient as tool_update_patient,
+)
 
 
 class PatientDataManagementAgent:
@@ -23,6 +31,39 @@ class PatientDataManagementAgent:
 
     def __init__(self, db: Session):
         self.db = db
+
+    def search_patient(self, query: str):
+        return tool_search_patient(self.db, query)
+
+    def create_patient(self, **kwargs):
+        res = tool_create_patient(self.db, **kwargs)
+        if res.get("success") and res.get("patient_id"):
+            self.consolidate_unified_record(res["patient_id"])
+        return res
+
+    def insert_lab_result(self, **kwargs):
+        res = tool_insert_lab_result(self.db, **kwargs)
+        if res.get("success") and kwargs.get("patient_id"):
+            self.consolidate_unified_record(kwargs["patient_id"])
+        return res
+
+    def insert_vital(self, **kwargs):
+        res = tool_insert_vital(self.db, **kwargs)
+        if res.get("success") and kwargs.get("patient_id"):
+            self.consolidate_unified_record(kwargs["patient_id"])
+        return res
+
+    def insert_medication(self, **kwargs):
+        res = tool_insert_medication(self.db, **kwargs)
+        if res.get("success") and kwargs.get("patient_id"):
+            self.consolidate_unified_record(kwargs["patient_id"])
+        return res
+
+    def update_patient(self, **kwargs):
+        res = tool_update_patient(self.db, **kwargs)
+        if res.get("success") and res.get("patient_id"):
+            self.consolidate_unified_record(res["patient_id"])
+        return res
 
     def consolidate_unified_record(self, patient_id: str) -> Dict[str, Any]:
         """Consolidates reliable records from all 8 departments into a UnifiedPatientRecord."""

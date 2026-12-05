@@ -1,26 +1,38 @@
 import React, { useEffect, useState } from 'react';
-import { User, DashboardStats, ClinicalDocument, DepartmentAlert } from '../types';
+import { User, DashboardStats, ClinicalDocument, DepartmentAlert, AuditLog } from '../types';
 import { api } from '../services/api';
 import {
   Users, FileText, AlertTriangle, ShieldCheck,
-  CheckCircle2, Clock, Activity, FileSpreadsheet, Sparkles, Siren
+  CheckCircle2, Clock, Activity, FileSpreadsheet, Sparkles, Siren, Lock, History
 } from 'lucide-react';
 import { NavTab } from '../components/Sidebar';
 
 interface DashboardPageProps {
   user: User;
   onNavigate: (tab: NavTab) => void;
+  dbRevision?: number;
 }
 
-export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onNavigate }) => {
+const parseAuditJson = (raw?: string | null): Record<string, any> => {
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+};
+
+export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onNavigate, dbRevision = 0 }) => {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [pendingDocs, setPendingDocs] = useState<ClinicalDocument[]>([]);
   const [recentAlerts, setRecentAlerts] = useState<DepartmentAlert[]>([]);
+  const [emergencyAuditLogs, setEmergencyAuditLogs] = useState<AuditLog[]>([]);
+  const [cosignedDocIds, setCosignedDocIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     loadDashboardData();
-  }, [user]);
+  }, [user, dbRevision]);
 
   const loadDashboardData = async () => {
     setLoading(true);
@@ -34,6 +46,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onNavigate }
 
         const alerts = await api.alerts.list({ status_filter: 'Open' });
         setRecentAlerts(alerts.slice(0, 5));
+
+        if (['Paramedic', 'Doctor', 'Hospital Administrator'].includes(user.role)) {
+          const auditEntries = await api.audit.list({ limit: 80 }).catch(() => [] as AuditLog[]);
+          setEmergencyAuditLogs(
+            auditEntries.filter(
+              (a) =>
+                a.action === 'EMERGENCY_DOCUMENT_ISSUED' ||
+                a.action === 'EMERGENCY_OVERRIDE_DENIED'
+            )
+          );
+          const cosignedIds = new Set<string>(
+            auditEntries
+              .filter((a) => a.action === 'EMERGENCY_OVERRIDE_COSIGNED' && a.entity_id)
+              .map((a) => String(a.entity_id))
+          );
+          setCosignedDocIds(cosignedIds);
+        }
       } else {
         const docs = await api.documents.list();
         setPendingDocs(docs.slice(0, 5));
@@ -72,10 +101,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onNavigate }
         </div>
 
         <div style={{ display: 'flex', gap: '10px' }}>
-          {['Doctor', 'Paramedic'].includes(user.role) && (
+          {user.role === 'Doctor' && (
             <button onClick={() => onNavigate('documents')} className="btn-primary">
               <FileText size={16} />
               <span>Generate / Review Document</span>
+            </button>
+          )}
+          {user.role === 'Paramedic' && (
+            <button onClick={() => onNavigate('documents')} className="btn-primary">
+              <FileText size={16} />
+              <span>Draft EMS Handover Docs</span>
             </button>
           )}
           {user.role !== 'Patient' && (
@@ -136,18 +171,155 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onNavigate }
 
           <div className="card">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: 'var(--secondary-text)', fontSize: '12px', fontWeight: 600 }}>
-              <span>Emergency & EMS</span>
+              <span>Emergency &amp; EMS</span>
               <Siren size={18} color="var(--alert-red)" />
             </div>
             <div style={{ fontSize: '24px', fontWeight: 800, color: 'var(--primary-navy)', marginTop: '6px' }}>
               {stats.emergency_documents_issued || 0}
             </div>
             <div style={{ fontSize: '11px', color: 'var(--secondary-text)', marginTop: '4px' }}>
-              {stats.total_paramedics || 1} Paramedic Active • Direct Issued
+              Break-Glass Logged • Doctor Co-Sign Tracked
             </div>
           </div>
         </div>
       )}
+
+      {/* Paramedic Safe EMS Protocol & Live Break-Glass Accountability Panel */}
+      {user.role === 'Paramedic' && (
+        <div className="card" style={{ marginBottom: '22px', borderLeft: '4px solid #EA580C', backgroundColor: '#FFFCF9' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Lock size={18} color="#EA580C" />
+              <div>
+                <h3 style={{ fontSize: '15px', fontWeight: 800, color: 'var(--primary-navy)' }}>
+                  Paramedic EMS Safe Protocol &amp; Live Emergency Override Log
+                </h3>
+                <p style={{ fontSize: '12px', color: 'var(--secondary-text)' }}>
+                  Every Break-Glass Emergency Direct Issue immediately updates your immutable audit logs and alerts the Attending Physician for post-hoc co-sign.
+                </p>
+              </div>
+            </div>
+            <button onClick={() => onNavigate('audit')} className="btn-secondary" style={{ fontSize: '12px', padding: '6px 12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <History size={14} />
+              <span>Open Full Audit Trail</span>
+            </button>
+          </div>
+
+          {/* 3-Step Easy Measure Guide */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', marginBottom: '14px' }}>
+            <div style={{ padding: '10px 12px', borderRadius: '8px', backgroundColor: '#F0F9FF', border: '1px solid #BAE6FD', fontSize: '12px' }}>
+              <strong style={{ color: '#0369A1' }}>1. Draft &amp; Edit Handovers Safely</strong>
+              <div style={{ color: '#334155', marginTop: '2px' }}>
+                Paramedics draft <em>Clinical Summary</em>, <em>Patient Visit Summary</em>, and <em>Patient Timeline</em> — always staged safely in <strong>Pending Doctor Review</strong>.
+              </div>
+            </div>
+            <div style={{ padding: '10px 12px', borderRadius: '8px', backgroundColor: '#F8FAFC', border: '1px solid #CBD5E1', fontSize: '12px' }}>
+              <strong style={{ color: '#0F172A' }}>2. Locked Physician Controls</strong>
+              <div style={{ color: '#334155', marginTop: '2px' }}>
+                Final <em>Discharge Summary</em>, <em>Medication</em>, <em>Lab</em> orders &amp; already-Approved charts stay locked against EMS override.
+              </div>
+            </div>
+            <div style={{ padding: '10px 12px', borderRadius: '8px', backgroundColor: '#FFF7ED', border: '1px solid #FED7AA', fontSize: '12px' }}>
+              <strong style={{ color: '#9A3412' }}>3. Break-Glass Guarded Lock</strong>
+              <div style={{ color: '#334155', marginTop: '2px' }}>
+                Emergency button stays locked until you confirm Triage Code + 15-char Reason + Patient ID + EMS PIN (<code>9110</code>) — auto-logged below.
+              </div>
+            </div>
+          </div>
+
+          {/* Live Break-Glass Audit History Table */}
+          {emergencyAuditLogs.length === 0 ? (
+            <div style={{ padding: '14px', textAlign: 'center', borderRadius: '6px', backgroundColor: '#FFFFFF', border: '1px dashed #CBD5E1', fontSize: '12.5px', color: 'var(--secondary-text)' }}>
+              No Break-Glass Emergency Direct Issues logged in your account yet. Routine drafts safely await Doctor review.
+            </div>
+          ) : (
+            <div className="table-container" style={{ backgroundColor: '#FFFFFF' }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Event Type</th>
+                    <th>Patient</th>
+                    <th>Condition &amp; Field Reason</th>
+                    <th>Doctor Co-Sign Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {emergencyAuditLogs.slice(0, 6).map((log) => {
+                    const d = parseAuditJson(log.details_json);
+                    const isDenied = log.action === 'EMERGENCY_OVERRIDE_DENIED';
+                    const docIdKey = String(d.document_id || log.entity_id || '');
+                    const isCosigned = !isDenied && cosignedDocIds.has(docIdKey);
+                    return (
+                      <tr key={log.id}>
+                        <td style={{ fontSize: '11.5px', whiteSpace: 'nowrap' }}>
+                          {new Date(log.timestamp).toLocaleString()}
+                        </td>
+                        <td>
+                          <span className={`badge ${isDenied ? 'badge-error' : 'badge-warning'}`}>
+                            {isDenied ? 'Override Blocked' : 'Emergency Issued'}
+                          </span>
+                        </td>
+                        <td style={{ fontWeight: 700 }}>{d.patient_id || log.entity_id || '—'}</td>
+                        <td style={{ fontSize: '12px', maxWidth: '340px' }}>
+                          {isDenied ? (
+                            <span style={{ color: '#B91C1C' }}>{d.denial_reason || log.action}</span>
+                          ) : (
+                            <span>
+                              <strong>{d.emergency_category || 'Acute Triage'}</strong>: {d.emergency_override || d.notes}
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          {isDenied ? (
+                            <span className="badge badge-info">Security Guard Logged</span>
+                          ) : isCosigned ? (
+                            <span className="badge badge-success">Doctor Co-Signed</span>
+                          ) : (
+                            <span className="badge badge-warning">Pending Physician Co-Sign</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Doctor / Admin Alert Bar when Paramedic Break-Glass Overrides Await Co-Sign */}
+      {['Doctor', 'Hospital Administrator'].includes(user.role) &&
+        emergencyAuditLogs.some(
+          (l) => l.action === 'EMERGENCY_DOCUMENT_ISSUED' && !cosignedDocIds.has(String(parseAuditJson(l.details_json).document_id || l.entity_id || ''))
+        ) && (
+          <div
+            className="card"
+            style={{
+              marginBottom: '20px',
+              backgroundColor: '#FEF2F2',
+              border: '1px solid #FCA5A5',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '14px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ fontSize: '13px', color: '#991B1B' }}>
+              <strong>🚨 Paramedic Break-Glass Override Alert:</strong> One or more EMS emergency documents were direct-issued and require Attending Physician verification/co-sign.
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button onClick={() => onNavigate('documents')} className="btn-primary" style={{ padding: '7px 14px', fontSize: '12px', backgroundColor: '#DC2626' }}>
+                Co-Sign in Clinical Documents
+              </button>
+              <button onClick={() => onNavigate('audit')} className="btn-secondary" style={{ padding: '7px 14px', fontSize: '12px' }}>
+                Inspect Emergency Logs
+              </button>
+            </div>
+          </div>
+        )}
 
       {/* Main Grid: Pending Doctor Reviews + Department Alerts */}
       <div style={{ display: 'grid', gridTemplateColumns: user.role === 'Patient' ? '1fr' : '1.3fr 1fr', gap: '20px' }}>

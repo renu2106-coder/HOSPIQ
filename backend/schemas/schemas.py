@@ -246,10 +246,14 @@ class DocumentUpdate(BaseModel):
 
 
 class DocumentReviewRequest(BaseModel):
-    action: str  # APPROVE, REJECT, or EMERGENCY_DIRECT_ISSUE
+    action: str  # APPROVE, REJECT, EMERGENCY_DIRECT_ISSUE, or COSIGN_EMERGENCY
     doctor_notes: Optional[str] = None
     is_emergency: Optional[bool] = False
     emergency_override_reason: Optional[str] = None
+    emergency_category: Optional[str] = None
+    emergency_pin: Optional[str] = None
+    patient_id_confirm: Optional[str] = None
+    field_vitals: Optional[str] = None
 
 
 class DocumentVersionOut(BaseModel):
@@ -410,7 +414,18 @@ class UploadedFileOut(BaseModel):
     validation_status: str
     extracted_text: Optional[str] = None
     patient_id_matched: Optional[str] = None
+    matched_patient_name: Optional[str] = None
+    matched_patient_age: Optional[int] = None
+    matched_patient_gender: Optional[str] = None
+    matched_patient_dob: Optional[str] = None
+    matched_patient_phone: Optional[str] = None
+    matched_patient_blood_group: Optional[str] = None
+    matched_patient_address: Optional[str] = None
+    uploaded_by_name: Optional[str] = None
+    uploaded_by_username: Optional[str] = None
+    uploaded_by_role: Optional[str] = None
     record_count: int
+    sync_summary: Optional[Dict[str, Any]] = None
     error_message: Optional[str] = None
     uploaded_at: datetime
 

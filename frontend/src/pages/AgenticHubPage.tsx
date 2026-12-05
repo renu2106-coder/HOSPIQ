@@ -1,21 +1,121 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../services/api';
-import type { Patient, ClinicalDocument, ValidationResult } from '../types';
+import type { Patient, ClinicalDocument, ValidationResult, UnifiedPatientRecord } from '../types';
 import { ClinicalReportViewer } from '../components/ClinicalReportViewer';
+import {
+  EmergencyBreakGlassModal,
+  EMS_ALLOWED_DOC_TYPES,
+  BreakGlassSubmitPayload,
+} from '../components/EmergencyBreakGlassModal';
 import { stripReportMarkdown } from '../utils/formatClinicalReport';
 import {
   Play, CheckCircle2, AlertTriangle, XCircle, FileText,
-  Clock, ShieldCheck, Check, Edit3, X, Globe, Share2, Download
+  Clock, ShieldCheck, Check, Edit3, X, Globe, Share2, Download,
+  Search, User, Activity, RefreshCw, Lock
 } from 'lucide-react';
 
 interface AgenticHubPageProps {
   currentRole: string;
+  initialPatientId?: string | null;
+  patientIdScoped?: string | null;
+  dbRevision?: number;
+  onDatabaseSynced?: () => void;
 }
 
-export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) => {
+export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({
+  currentRole,
+  initialPatientId,
+  patientIdScoped,
+  dbRevision = 0,
+  onDatabaseSynced,
+}) => {
+  const isPatient = currentRole === 'Patient';
+  const isParamedic = currentRole === 'Paramedic';
+  const effectiveInitialPid = isPatient ? (patientIdScoped || 'P001') : (initialPatientId || 'P001');
   const [patients, setPatients] = useState<Patient[]>([]);
-  const [selectedPatientId, setSelectedPatientId] = useState('P001');
-  const [selectedTask, setSelectedTask] = useState('Prepare Discharge Summary');
+  const [selectedPatientId, setSelectedPatientId] = useState(effectiveInitialPid);
+  const [approvedPatientDocs, setApprovedPatientDocs] = useState<ClinicalDocument[]>([]);
+  const [selectedTask, setSelectedTask] = useState(
+    currentRole === 'Paramedic' ? 'Prepare Clinical Summary' : 'Prepare Discharge Summary'
+  );
+  const [searchQuery, setSearchQuery] = useState(initialPatientId || '');
+  const [searchResults, setSearchResults] = useState<Patient[]>([]);
+  const [searchingPatients, setSearchingPatients] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [searchMessage, setSearchMessage] = useState<string | null>(null);
+  const [selectedUnified, setSelectedUnified] = useState<UnifiedPatientRecord | null>(null);
+  const [selectedBundle, setSelectedBundle] = useState<any | null>(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+
+  const loadSelectedPatientDetails = async (pid: string) => {
+    if (!pid) return;
+    setDetailsLoading(true);
+    try {
+      const [unifiedRes, bundleRes] = await Promise.all([
+        api.patients.getUnified(pid).catch(() => null),
+        api.records.getPatientRecords(pid).catch(() => null),
+      ]);
+      setSelectedUnified(unifiedRes);
+      setSelectedBundle(bundleRes);
+    } finally {
+      setDetailsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isPatient && patientIdScoped) {
+      setSelectedPatientId(patientIdScoped);
+      return;
+    }
+    if (initialPatientId) {
+      setSelectedPatientId(initialPatientId);
+      setSearchQuery(initialPatientId);
+    }
+  }, [initialPatientId, isPatient, patientIdScoped]);
+
+  useEffect(() => {
+    if (selectedPatientId) {
+      loadSelectedPatientDetails(selectedPatientId);
+    }
+    if (isPatient) {
+      api.documents.list(selectedPatientId || undefined).then(setApprovedPatientDocs).catch(() => setApprovedPatientDocs([]));
+    }
+  }, [selectedPatientId, dbRevision, isPatient]);
+
+  const handlePatientSearch = async (overrideQuery?: string) => {
+    const q = (overrideQuery !== undefined ? overrideQuery : searchQuery).trim();
+    setSearchingPatients(true);
+    setHasSearched(true);
+    setSearchMessage(null);
+    try {
+      const matches = await api.patients.list(q || undefined);
+      setSearchResults(matches);
+      setPatients((prev) => {
+        if (!q) return matches;
+        const map = new Map(prev.map((p) => [p.id, p]));
+        matches.forEach((m) => map.set(m.id, m));
+        return Array.from(map.values());
+      });
+      if (matches.length === 0) {
+        setSearchMessage(`No patient found matching "${q}". Check Patient ID, UHID, or Name.`);
+      } else {
+        const exact = matches.find((p) => p.id.toLowerCase() === q.toLowerCase());
+        if (exact) {
+          setSelectedPatientId(exact.id);
+          setSearchMessage(`Loaded database details for ${exact.id} — ${exact.full_name}.`);
+        } else if (matches.length === 1) {
+          setSelectedPatientId(matches[0].id);
+          setSearchMessage(`Matched ${matches[0].id} — ${matches[0].full_name}. Details loaded below.`);
+        } else {
+          setSearchMessage(`Found ${matches.length} patients${q ? ` matching "${q}"` : ''}. Click a patient to view details & select.`);
+        }
+      }
+    } catch (err: any) {
+      setSearchMessage(err.message || 'Patient search failed');
+    } finally {
+      setSearchingPatients(false);
+    }
+  };
   const [language, setLanguage] = useState('English');
   const [isRunning, setIsRunning] = useState(false);
   const [activityStep, setActivityStep] = useState<number>(0);
@@ -24,28 +124,54 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
   const [isEditing, setIsEditing] = useState(false);
   const [editedContent, setEditedContent] = useState('');
   const [reviewStatus, setReviewStatus] = useState<string>('REVIEW REQUIRED');
+  const [showBreakGlassModal, setShowBreakGlassModal] = useState(false);
+  const [breakGlassSubmitting, setBreakGlassSubmitting] = useState(false);
   const [fhirData, setFhirData] = useState<any | null>(null);
   const [showFhirModal, setShowFhirModal] = useState(false);
 
   const isDoctor = currentRole === 'Doctor';
-  const isParamedic = currentRole === 'Paramedic';
   const canEdit = isDoctor || isParamedic;
+  const canGenerateAgentDocs = ['Doctor', 'Paramedic', 'Hospital Administrator'].includes(currentRole);
 
-  const taskOptions = [
-    { id: 'Prepare Clinical / Encounter Summary', docType: 'Clinical Summary' },
+  const allTaskOptions = [
+    { id: 'Prepare Clinical Summary', docType: 'Clinical Summary' },
     { id: 'Generate Laboratory Summary', docType: 'Laboratory Summary' },
     { id: 'Prepare Discharge Summary', docType: 'Discharge Summary' },
     { id: 'Generate Patient Education Summary', docType: 'Patient Education Summary' },
     { id: 'Generate Medication Explanation', docType: 'Medication Explanation' },
     { id: 'Generate Patient Timeline', docType: 'Patient Timeline' }
   ];
+  const taskOptions = isParamedic
+    ? allTaskOptions.filter((t) => EMS_ALLOWED_DOC_TYPES.includes(t.docType))
+    : allTaskOptions;
+
+  const isGeneratedApproved =
+    reviewStatus.includes('APPROVED') || generatedDoc?.validation_status === 'Approved';
+  const isGeneratedEmergency = Boolean(generatedDoc?.doctor_notes?.includes('[EMERGENCY DIRECT ISSUE'));
+  const isGeneratedCosigned = Boolean(
+    generatedDoc?.doctor_notes?.includes('[PHYSICIAN CO-SIGNED') ||
+      generatedDoc?.doctor_notes?.includes('DOCTOR CO-SIGNED')
+  );
+  const isGeneratedEmsAllowed = Boolean(
+    generatedDoc && EMS_ALLOWED_DOC_TYPES.includes(generatedDoc.doc_type)
+  );
+  const canModifyGenerated = Boolean(
+    generatedDoc &&
+      !isGeneratedApproved &&
+      (isDoctor || (isParamedic && isGeneratedEmsAllowed))
+  );
+  const canParamedicBreakGlassHub = Boolean(
+    isParamedic && generatedDoc && !isGeneratedApproved && isGeneratedEmsAllowed
+  );
 
   useEffect(() => {
     api.patients.list().then(data => {
       setPatients(data);
-      if (data.length > 0) setSelectedPatientId(data[0].id);
+      if (data.length > 0 && !data.some(p => p.id === selectedPatientId)) {
+        setSelectedPatientId(data[0].id);
+      }
     }).catch(console.error);
-  }, []);
+  }, [dbRevision]);
 
   const handleRunAgent = async () => {
     setIsRunning(true);
@@ -98,6 +224,7 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
       setGeneratedDoc(doc);
       setEditedContent(stripReportMarkdown(doc.content));
       setReviewStatus(doc.validation_status === 'Approved' ? 'APPROVED' : 'REVIEW REQUIRED');
+      onDatabaseSynced?.();
     } catch (err: any) {
       alert('Agent execution failed: ' + err.message);
     } finally {
@@ -114,9 +241,26 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
       });
       setGeneratedDoc(res);
       setReviewStatus('APPROVED');
+      onDatabaseSynced?.();
       alert('Document formally APPROVED and signed into the patient health record!');
     } catch (err: any) {
       alert('Approval error: ' + err.message);
+    }
+  };
+
+  const handleDoctorCosign = async () => {
+    if (!generatedDoc || !isDoctor) return;
+    try {
+      const res = await api.documents.review(generatedDoc.id, {
+        action: 'COSIGN_EMERGENCY',
+        doctor_notes: 'Physician verified and co-signed EMS Break-Glass record in Workflow Hub.'
+      });
+      setGeneratedDoc(res);
+      setReviewStatus('APPROVED (PHYSICIAN CO-SIGNED)');
+      onDatabaseSynced?.();
+      alert('Emergency Break-Glass document co-signed and verified!');
+    } catch (err: any) {
+      alert('Co-sign error: ' + err.message);
     }
   };
 
@@ -129,6 +273,7 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
       });
       setGeneratedDoc(res);
       setReviewStatus('REJECTED');
+      onDatabaseSynced?.();
       alert('Document marked as REJECTED. Revision requested.');
     } catch (err: any) {
       alert('Rejection error: ' + err.message);
@@ -136,37 +281,41 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
   };
 
   const handleSaveEdit = async () => {
-    if (!generatedDoc || !canEdit) return;
+    if (!generatedDoc || !canModifyGenerated) return;
     try {
       const res = await api.documents.edit(generatedDoc.id, {
         content: editedContent,
-        change_summary: isParamedic ? 'Paramedic modified clinical draft before submission.' : 'Physician modified clinical draft before final approval.'
+        change_summary: isParamedic ? 'Paramedic field handover revision staged for Doctor review.' : 'Physician modified clinical draft before final approval.'
       });
       setGeneratedDoc(res);
       setEditedContent(stripReportMarkdown(res.content));
       setIsEditing(false);
-      alert('Document revisions saved successfully!');
+      onDatabaseSynced?.();
+      alert('Document revisions saved and staged cleanly for review!');
     } catch (err: any) {
       alert('Edit save error: ' + err.message);
     }
   };
 
-  const handleEmergencyIssue = async () => {
+  const handleEmergencyConfirm = async (payload: BreakGlassSubmitPayload) => {
     if (!generatedDoc || !isParamedic) return;
-    const reason = window.prompt("Extreme Emergency Direct Issuance:\nEnter field emergency override justification:", "Paramedic Critical Triage Handover");
-    if (!reason) return;
+    setBreakGlassSubmitting(true);
     try {
       const res = await api.documents.review(generatedDoc.id, {
         action: 'APPROVE',
         is_emergency: true,
-        emergency_override_reason: reason,
-        doctor_notes: 'Direct issued by Paramedic under extreme emergency triage protocol.'
+        emergency_category: payload.emergency_category,
+        emergency_override_reason: payload.emergency_override_reason,
+        patient_id_confirm: payload.patient_id_confirm,
+        emergency_pin: payload.emergency_pin,
+        field_vitals: payload.field_vitals,
       });
+      setShowBreakGlassModal(false);
       setGeneratedDoc(res);
-      setReviewStatus('APPROVED (EMERGENCY DIRECT ISSUE)');
-      alert('Document successfully direct-issued under extreme emergency condition!');
-    } catch (err: any) {
-      alert('Emergency direct issue error: ' + err.message);
+      setReviewStatus('APPROVED (BREAK-GLASS EMERGENCY • CO-SIGN PENDING)');
+      onDatabaseSynced?.();
+    } finally {
+      setBreakGlassSubmitting(false);
     }
   };
 
@@ -221,8 +370,276 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
         </div>
       </div>
 
-      {/* Main Agent Workflow Card (Mirrors Page 20) */}
+      {/* Main Agent Workflow Card */}
       <div className="hospiq-card" style={{ padding: '24px' }}>
+        {/* Patient Lookup & Live Main Database Details Preview */}
+        <div style={{
+          padding: '16px',
+          backgroundColor: '#f8fafc',
+          border: '1px solid #cbd5e1',
+          borderRadius: '10px',
+          marginBottom: '20px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '14px'
+        }}>
+          {!isPatient && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end' }}>
+            <div style={{ flex: '1 1 280px' }}>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--primary-navy)', marginBottom: '6px' }}>
+                Search Patient from Main Database (Enter Patient ID, Hospital UHID, or Name):
+              </label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div style={{ position: 'relative', flex: 1 }}>
+                  <Search size={15} style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handlePatientSearch();
+                      }
+                    }}
+                    placeholder="e.g. P001, P017, 265120001020, or Harish..."
+                    className="hospiq-input"
+                    style={{ width: '100%', padding: '9px 12px 9px 34px', fontSize: '13.5px', fontWeight: 600 }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handlePatientSearch()}
+                  disabled={searchingPatients}
+                  className="hospiq-btn-primary"
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '9px 16px', fontSize: '13px', whiteSpace: 'nowrap' }}
+                >
+                  <Search size={14} />
+                  {searchingPatients ? 'Searching...' : 'Search'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    handlePatientSearch('');
+                  }}
+                  disabled={searchingPatients}
+                  className="hospiq-btn-secondary"
+                  style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '9px 12px', fontSize: '12.5px', whiteSpace: 'nowrap' }}
+                >
+                  <RefreshCw size={13} />
+                  Show All
+                </button>
+              </div>
+            </div>
+          </div>
+          )}
+
+          {searchMessage && (
+            <div style={{
+              fontSize: '12px',
+              fontWeight: 600,
+              color: searchResults.length === 0 && hasSearched ? '#b91c1c' : '#0369a1',
+              backgroundColor: searchResults.length === 0 && hasSearched ? '#fef2f2' : '#e0f2fe',
+              border: `1px solid ${searchResults.length === 0 && hasSearched ? '#fecaca' : '#bae6fd'}`,
+              borderRadius: '6px',
+              padding: '7px 11px'
+            }}>
+              {searchMessage}
+            </div>
+          )}
+
+          {hasSearched && searchResults.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                Matching Patients ({searchResults.length}) — Click to Select & Load Details
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: '8px', maxHeight: '170px', overflowY: 'auto' }}>
+                {searchResults.map((p) => {
+                  const isSel = p.id === selectedPatientId;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setSelectedPatientId(p.id)}
+                      style={{
+                        textAlign: 'left',
+                        padding: '9px 11px',
+                        borderRadius: '8px',
+                        border: isSel ? '2px solid var(--accent-blue)' : '1px solid #cbd5e1',
+                        backgroundColor: isSel ? '#eff6ff' : '#ffffff',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '8px'
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--accent-blue)' }}>{p.id}</span>
+                          <span style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--primary-navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {p.full_name}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {p.age ?? '?'}y • {p.gender || 'N/A'} • {p.blood_group || 'Blood N/A'}
+                        </div>
+                      </div>
+                      <span style={{
+                        fontSize: '10.5px',
+                        fontWeight: 700,
+                        padding: '3px 8px',
+                        borderRadius: '999px',
+                        backgroundColor: isSel ? '#0284c7' : '#e2e8f0',
+                        color: isSel ? '#ffffff' : '#334155',
+                        flexShrink: 0
+                      }}>
+                        {isSel ? 'Selected' : 'Select'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Automatic Live Patient Details Card */}
+          <div style={{
+            backgroundColor: '#ffffff',
+            border: '1px solid #e2e8f0',
+            borderRadius: '8px',
+            padding: '14px'
+          }}>
+            {detailsLoading ? (
+              <div style={{ fontSize: '12.5px', color: 'var(--text-muted)', padding: '6px 0' }}>
+                Loading live patient record from database...
+              </div>
+            ) : selectedBundle?.patient ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px', borderBottom: '1px solid #f1f5f9', paddingBottom: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <User size={16} color="var(--primary-navy)" />
+                    <span style={{ fontSize: '12px', fontWeight: 800, padding: '2px 8px', borderRadius: '4px', backgroundColor: '#e0f2fe', color: '#0369a1' }}>
+                      {selectedBundle.patient.id}
+                    </span>
+                    <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--primary-navy)' }}>
+                      {selectedBundle.patient.full_name}
+                    </span>
+                    <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                      {selectedBundle.patient.age ?? 'N/A'} yrs • {selectedBundle.patient.gender || 'Unknown'} • Blood: <strong>{selectedBundle.patient.blood_group || 'Unknown'}</strong>
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    {selectedUnified && (
+                      <span style={{ fontSize: '11.5px', fontWeight: 700, padding: '3px 9px', borderRadius: '999px', backgroundColor: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0' }}>
+                        Completeness: {selectedUnified.completeness_score}%
+                      </span>
+                    )}
+                    <span style={{ fontSize: '11.5px', fontWeight: 700, padding: '3px 9px', borderRadius: '999px', backgroundColor: '#eff6ff', color: '#1d4ed8' }}>
+                      Ready for Agent Run
+                    </span>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px', fontSize: '12px' }}>
+                  <div>
+                    <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>DOB / Contact: </span>
+                    <strong style={{ color: 'var(--text-primary)' }}>
+                      {selectedBundle.patient.dob || 'N/A'} • {selectedBundle.patient.contact_phone || 'No Phone'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Allergies: </span>
+                    <strong style={{ color: selectedBundle.patient.allergies && selectedBundle.patient.allergies !== 'None documented' ? '#b91c1c' : 'var(--text-primary)' }}>
+                      {selectedBundle.patient.allergies || 'None documented'}
+                    </strong>
+                  </div>
+                  <div>
+                    <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Conditions: </span>
+                    <strong style={{ color: 'var(--primary-navy)' }}>
+                      {selectedBundle.patient.chronic_conditions || 'None listed'}
+                    </strong>
+                  </div>
+                </div>
+
+                {/* Department Counts & Latest Clinical Snapshots */}
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                  <Activity size={13} color="var(--accent-blue)" />
+                  <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)' }}>Main DB Records:</span>
+                  {[
+                    { label: 'Reg', count: selectedBundle.registration_records?.length || 0 },
+                    { label: 'Lab', count: selectedBundle.laboratory_records?.length || 0 },
+                    { label: 'Radiology', count: selectedBundle.radiology_records?.length || 0 },
+                    { label: 'Pharmacy', count: selectedBundle.pharmacy_records?.length || 0 },
+                    { label: 'Nursing', count: selectedBundle.nursing_records?.length || 0 },
+                    { label: 'Inpatient', count: selectedBundle.inpatient_records?.length || 0 },
+                    { label: 'Appointments', count: selectedBundle.appointment_records?.length || 0 },
+                  ].map((d) => (
+                    <span
+                      key={d.label}
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        padding: '2px 7px',
+                        borderRadius: '4px',
+                        backgroundColor: d.count > 0 ? '#f1f5f9' : '#fafafa',
+                        color: d.count > 0 ? 'var(--primary-navy)' : '#94a3b8',
+                        border: '1px solid #e2e8f0'
+                      }}
+                    >
+                      {d.label}: {d.count}
+                    </span>
+                  ))}
+                </div>
+
+                {(selectedBundle.laboratory_records?.length > 0 || selectedBundle.radiology_records?.length > 0 || selectedBundle.pharmacy_records?.length > 0 || selectedBundle.nursing_records?.length > 0) && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px', paddingTop: '4px', fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+                    {selectedBundle.laboratory_records?.length > 0 && (
+                      <div style={{ backgroundColor: '#f8fafc', padding: '7px 10px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                        <strong style={{ color: 'var(--primary-navy)' }}>Recent Labs: </strong>
+                        {selectedBundle.laboratory_records.slice(0, 3).map((l: any) => `${l.test_name}: ${l.result_value}${l.unit ? ' ' + l.unit : ''}${l.is_abnormal ? ' (Abnormal)' : ''}`).join(' | ')}
+                      </div>
+                    )}
+                    {selectedBundle.radiology_records?.length > 0 && (
+                      <div style={{ backgroundColor: '#f8fafc', padding: '7px 10px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                        <strong style={{ color: 'var(--primary-navy)' }}>Radiology: </strong>
+                        {selectedBundle.radiology_records.slice(0, 2).map((r: any) => `${r.imaging_type} ${r.body_part}: ${r.impression || r.report_findings || ''}`).join(' | ')}
+                      </div>
+                    )}
+                    {selectedBundle.pharmacy_records?.length > 0 && (
+                      <div style={{ backgroundColor: '#f8fafc', padding: '7px 10px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                        <strong style={{ color: 'var(--primary-navy)' }}>Medications: </strong>
+                        {selectedBundle.pharmacy_records.slice(0, 3).map((m: any) => `${m.medicine_name} ${m.strength || ''}`.trim()).join(', ')}
+                      </div>
+                    )}
+                    {selectedBundle.nursing_records?.length > 0 && (
+                      <div style={{ backgroundColor: '#f8fafc', padding: '7px 10px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                        <strong style={{ color: 'var(--primary-navy)' }}>Latest Vitals: </strong>
+                        {(() => {
+                          const v = selectedBundle.nursing_records[selectedBundle.nursing_records.length - 1];
+                          return [
+                            v.vital_bp ? `BP ${v.vital_bp}` : null,
+                            v.vital_pulse ? `Pulse ${v.vital_pulse}` : null,
+                            v.vital_temp ? `Temp ${v.vital_temp}` : null,
+                            v.vital_spo2 ? `SpO2 ${v.vital_spo2}` : null,
+                          ].filter(Boolean).join(' • ') || 'Recorded';
+                        })()}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>
+                Search by Patient ID or select a patient to inspect live database details before running the agent.
+              </div>
+            )}
+          </div>
+        </div>
+
+        {!isPatient ? (
+          <>
         <div style={{
           display: 'grid',
           gridTemplateColumns: selectedTask === 'Generate Patient Education Summary' ? '1.2fr 1.2fr 0.8fr auto' : '1.5fr 1.5fr auto',
@@ -233,7 +650,7 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
         }}>
           <div>
             <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: 'var(--primary-navy)', marginBottom: '6px' }}>
-              Patient ID / Name:
+              Selected Patient for Agent Run:
             </label>
             <select
               value={selectedPatientId}
@@ -243,7 +660,7 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
             >
               {patients.map(p => (
                 <option key={p.id} value={p.id}>
-                  {p.id} — {p.full_name} {p.id === 'P001' ? '(Canonical Assignment Patient)' : ''}
+                  {p.id} — {p.full_name}
                 </option>
               ))}
             </select>
@@ -288,7 +705,8 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
           <div>
             <button
               onClick={handleRunAgent}
-              disabled={isRunning}
+              disabled={isRunning || !canGenerateAgentDocs}
+              title={canGenerateAgentDocs ? 'Run Documentation & Validation Agents' : `Role '${currentRole}' has read-only workflow access.`}
               className="hospiq-btn"
               style={{
                 padding: '11px 24px',
@@ -297,18 +715,19 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
-                backgroundColor: 'var(--primary-teal)',
+                backgroundColor: canGenerateAgentDocs ? 'var(--primary-teal)' : '#94A3B8',
+                cursor: canGenerateAgentDocs ? 'pointer' : 'not-allowed',
                 letterSpacing: '0.5px'
               }}
             >
               <Play size={16} fill="currentColor" />
-              <span>{isRunning ? 'AGENT RUNNING...' : 'RUN AGENT'}</span>
+              <span>{isRunning ? 'AGENT RUNNING...' : canGenerateAgentDocs ? 'RUN AGENT' : 'VIEW ONLY ROLE'}</span>
             </button>
           </div>
         </div>
 
-        {/* Canonical Cross-Department Matching Notice for P001 (Ravi Kumar) */}
-        {selectedPatientId === 'P001' && (
+        {/* Live Cross-Source Provenance & Discrepancy Status (100% SQLite-driven) */}
+        {selectedBundle?.patient && (
           <div style={{
             marginTop: '16px',
             padding: '10px 14px',
@@ -319,10 +738,52 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
             color: '#166534',
             display: 'flex',
             alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
             gap: '8px'
           }}>
-            <strong>Document Page 1, 3, 7 Matching Demonstration:</strong>
-            <span>Registration: <em>Ravi Kumar</em> | Lab: <em>R. Kumar (Hb: 10.2 g/dL)</em> | Pharmacy: <em>Ravi K.</em> | Nursing: <em>RAVI KUMAR (BP: 140/90)</em>. System successfully matches cross-source identifiers into a single unified record.</span>
+            <div>
+              <strong>Live SQLite Provenance ({selectedBundle.patient.id} — {selectedBundle.patient.full_name}):</strong>{' '}
+              <span>
+                Reg: {selectedBundle.registration_records?.length || 0} | Lab: {selectedBundle.laboratory_records?.length || 0} | Pharmacy: {selectedBundle.pharmacy_records?.length || 0} | Radiology: {selectedBundle.radiology_records?.length || 0} | Nursing: {selectedBundle.nursing_records?.length || 0}
+                {selectedUnified?.conflict_fields_json && (() => {
+                  try {
+                    const c = JSON.parse(selectedUnified.conflict_fields_json);
+                    return c.length > 0 ? ` • ${c.length} clinical/cross-source alert(s) tracked` : ' • No unresolved discrepancies';
+                  } catch {
+                    return '';
+                  }
+                })()}
+              </span>
+            </div>
+          </div>
+        )}
+          </>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', paddingTop: '8px' }}>
+            <div style={{ padding: '12px 14px', backgroundColor: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '8px', fontSize: '12.5px', color: '#1E40AF' }}>
+              <strong>Patient Read-Only Portal:</strong> You have read-only access to your Unified Health Record and Physician-Approved Care / Medication Summaries.
+            </div>
+            {approvedPatientDocs.length === 0 ? (
+              <div style={{ padding: '14px', border: '1px solid var(--border)', borderRadius: '8px', fontSize: '12.5px', color: 'var(--secondary-text)' }}>
+                No approved summaries available yet. Check &quot;My Documents&quot; or &quot;My Health Record&quot; in the sidebar.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--primary-navy)' }}>
+                  Your Approved Clinical &amp; Education Summaries ({approvedPatientDocs.length})
+                </div>
+                {approvedPatientDocs.map((doc) => (
+                  <div key={doc.id} style={{ padding: '12px', border: '1px solid var(--border)', borderRadius: '8px', backgroundColor: '#FFFFFF' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                      <strong style={{ fontSize: '13px', color: 'var(--primary-navy)' }}>{doc.title}</strong>
+                      <span className="badge badge-success">{doc.validation_status}</span>
+                    </div>
+                    <ClinicalReportViewer content={doc.content} />
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -494,14 +955,14 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
                 Generated Document: {generatedDoc.title}
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
-                {isDoctor && (
+                {canModifyGenerated && (
                   <button
                     onClick={() => setIsEditing(!isEditing)}
                     className="hospiq-btn-outline"
                     style={{ padding: '6px 12px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}
                   >
                     <Edit3 size={14} />
-                    <span>{isEditing ? 'Cancel Editing' : 'Modify / Edit Draft'}</span>
+                    <span>{isEditing ? 'Cancel Editing' : isParamedic ? 'Edit Handover Draft' : 'Modify / Edit Draft'}</span>
                   </button>
                 )}
               </div>
@@ -548,18 +1009,20 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
                 </div>
               )}
 
-              {/* Human Review Decision Buttons (Page 21) */}
+              {/* Human Review Decision Buttons */}
               <div style={{
                 display: 'flex',
                 gap: '12px',
                 marginTop: '16px',
                 paddingTop: '12px',
-                borderTop: '1px solid rgba(0,0,0,0.08)'
+                borderTop: '1px solid rgba(0,0,0,0.08)',
+                flexWrap: 'wrap',
+                alignItems: 'center',
               }}>
                 {isDoctor && (
                   <button
                     onClick={handleApprove}
-                    disabled={reviewStatus === 'APPROVED'}
+                    disabled={isGeneratedApproved}
                     style={{
                       backgroundColor: 'var(--success)',
                       color: '#FFFFFF',
@@ -572,7 +1035,7 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
                       alignItems: 'center',
                       gap: '6px',
                       cursor: 'pointer',
-                      opacity: reviewStatus !== 'APPROVED' ? 1 : 0.6
+                      opacity: !isGeneratedApproved ? 1 : 0.6
                     }}
                   >
                     <Check size={16} />
@@ -580,14 +1043,36 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
                   </button>
                 )}
 
-                {isParamedic && (
+                {isDoctor && isGeneratedEmergency && !isGeneratedCosigned && (
                   <button
-                    onClick={handleEmergencyIssue}
-                    disabled={reviewStatus.includes('APPROVED')}
+                    onClick={handleDoctorCosign}
                     style={{
-                      backgroundColor: '#EA580C',
+                      backgroundColor: '#059669',
                       color: '#FFFFFF',
                       border: 'none',
+                      padding: '8px 18px',
+                      borderRadius: 'var(--radius-sm)',
+                      fontWeight: 700,
+                      fontSize: '13px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <CheckCircle2 size={16} />
+                    <span>Co-Sign Emergency Override</span>
+                  </button>
+                )}
+
+                {canModifyGenerated && (
+                  <button
+                    onClick={() => setIsEditing(true)}
+                    disabled={isEditing}
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      color: 'var(--primary-navy)',
+                      border: '1px solid var(--border)',
                       padding: '8px 20px',
                       borderRadius: 'var(--radius-sm)',
                       fontWeight: 700,
@@ -595,34 +1080,44 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
                       display: 'flex',
                       alignItems: 'center',
                       gap: '6px',
-                      cursor: 'pointer'
+                      cursor: 'pointer',
                     }}
                   >
-                    <Check size={16} />
-                    <span>[ ⚡ Emergency Direct Issue ]</span>
+                    <Edit3 size={16} />
+                    <span>{isParamedic ? '[ Edit Handover for Doctor Review ]' : '[ Modify ]'}</span>
                   </button>
                 )}
 
-                <button
-                  onClick={() => setIsEditing(true)}
-                  disabled={!canEdit || isEditing}
-                  style={{
-                    backgroundColor: '#FFFFFF',
-                    color: 'var(--primary-navy)',
-                    border: '1px solid var(--border)',
-                    padding: '8px 20px',
-                    borderRadius: 'var(--radius-sm)',
-                    fontWeight: 700,
-                    fontSize: '13px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    cursor: canEdit ? 'pointer' : 'not-allowed'
-                  }}
-                >
-                  <Edit3 size={16} />
-                  <span>[ Modify ]</span>
-                </button>
+                {canParamedicBreakGlassHub && (
+                  <button
+                    onClick={() => setShowBreakGlassModal(true)}
+                    disabled={breakGlassSubmitting}
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      color: '#9A3412',
+                      border: '1px solid #FDBA74',
+                      padding: '8px 16px',
+                      borderRadius: 'var(--radius-sm)',
+                      fontWeight: 700,
+                      fontSize: '12.5px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <Lock size={14} color="#EA580C" />
+                    <span>Unlock Break-Glass Emergency Protocol</span>
+                  </button>
+                )}
+
+                {isParamedic && isGeneratedApproved && (
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#9A3412' }}>
+                    {isGeneratedEmergency
+                      ? '🚨 Break-Glass Logged in Audit Trail • Alerted Attending Physician for Co-Sign'
+                      : '✓ Document Approved & Locked'}
+                  </span>
+                )}
 
                 {isDoctor && (
                   <button
@@ -650,7 +1145,7 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
 
                 {!isDoctor && !isParamedic && (
                   <span style={{ fontSize: '12px', color: 'var(--secondary-text)', alignSelf: 'center' }}>
-                    (Log in as <strong>Doctor</strong> to Approve/Reject, or <strong>Paramedic</strong> to Modify/Emergency Issue)
+                    (Log in as <strong>Doctor</strong> to Approve/Reject, or <strong>Paramedic</strong> to stage Acute Handovers / guarded Break-Glass)
                   </span>
                 )}
               </div>
@@ -658,6 +1153,18 @@ export const AgenticHubPage: React.FC<AgenticHubPageProps> = ({ currentRole }) =
           </div>
         )}
       </div>
+
+      {generatedDoc && (
+        <EmergencyBreakGlassModal
+          isOpen={showBreakGlassModal}
+          onClose={() => setShowBreakGlassModal(false)}
+          patientId={generatedDoc.patient_id}
+          docTitle={generatedDoc.title}
+          docType={generatedDoc.doc_type}
+          submitting={breakGlassSubmitting}
+          onConfirm={handleEmergencyConfirm}
+        />
+      )}
 
       {/* FHIR Modal (Challenge A) */}
       {showFhirModal && fhirData && (

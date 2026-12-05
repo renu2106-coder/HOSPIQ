@@ -63,15 +63,32 @@ def on_startup():
     db = SessionLocal()
     try:
         from backend.models.models import Patient
-        from backend.synthetic_data.seed_data import seed_real_time_clinical_cases
+        from backend.synthetic_data.seed_data import seed_real_time_clinical_cases, seed_extended_hospital_cases
         if db.query(Patient).count() == 0:
             print("[HOSPIQ Startup] Seeding initial database with synthetic multi-department data...")
             generate_department_files()
             seed_database(db)
+            seed_extended_hospital_cases(db)
             print("[HOSPIQ Startup] Seeding completed.")
         else:
-            # Ensure real-time hospital diagnostic cases (P016 - P020) are integrated
+            # Harmonize canonical assignment Patient P001 if stale placeholder name exists in SQLite
+            p1 = db.query(Patient).filter(Patient.id == "P001").first()
+            if p1 and p1.full_name == "Johnathan Miller":
+                p1.first_name = "Ravi"
+                p1.last_name = "Kumar"
+                p1.full_name = "Ravi Kumar"
+                p1.email = "ravi.kumar@example.com"
+                from backend.models.models import RegistrationRecord
+                for rr in db.query(RegistrationRecord).filter(RegistrationRecord.patient_id == "P001").all():
+                    if rr.name == "Johnathan Miller":
+                        rr.name = "Ravi Kumar"
+                db.commit()
+                from backend.agents.patient_data_agent import PatientDataManagementAgent
+                PatientDataManagementAgent(db).consolidate_unified_record("P001")
+
+            # Ensure real-time hospital diagnostic cases (P016 - P020) and extended cases (P021 - P032) are integrated
             seed_real_time_clinical_cases(db)
+            seed_extended_hospital_cases(db)
     finally:
         db.close()
 

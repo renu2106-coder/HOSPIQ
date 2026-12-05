@@ -22,18 +22,31 @@ def list_audit_logs(
 ):
     """
     Retrieves immutable, append-only security and operational audit trail logs.
-    Personalized Access Control:
-    - Doctors, Nurses, and Paramedics can ONLY see their own personal audit records (cannot manipulate).
+    Personalized & Governance Access Control:
     - Hospital Administrators can view the complete master audit trail across all staff.
+    - Doctors view their own audit records PLUS all hospital Break-Glass Emergency Override logs for clinical governance.
+    - Nurses and Paramedics view their own personal authenticated audit records.
     """
+    from sqlalchemy import or_
     q = db.query(AuditLog)
 
-    # Personalization enforcement: Non-administrators can only see their own audit trails
-    if current_user.role != "Hospital Administrator":
-        q = q.filter(AuditLog.user_id == current_user.id)
-    else:
+    # Role-appropriate audit visibility
+    if current_user.role == "Hospital Administrator":
         if user_id:
             q = q.filter(AuditLog.user_id == user_id)
+    elif current_user.role == "Doctor":
+        q = q.filter(
+            or_(
+                AuditLog.user_id == current_user.id,
+                AuditLog.action.in_([
+                    "EMERGENCY_DOCUMENT_ISSUED",
+                    "EMERGENCY_OVERRIDE_DENIED",
+                    "EMERGENCY_OVERRIDE_COSIGNED",
+                ])
+            )
+        )
+    else:
+        q = q.filter(AuditLog.user_id == current_user.id)
 
     if action:
         q = q.filter(AuditLog.action.ilike(f"%{action}%"))
@@ -59,7 +72,11 @@ def get_audit_scope(
         "scope_description": (
             "Master Hospital System Audit Log (All Personnel)"
             if is_admin
-            else f"Personalized Immutable Audit Trail for {current_user.full_name} ({current_user.role})"
+            else (
+                f"Clinical Governance Audit Trail for {current_user.full_name} (Doctor + Hospital Break-Glass Overrides)"
+                if current_user.role == "Doctor"
+                else f"Personalized Immutable Audit Trail for {current_user.full_name} ({current_user.role})"
+            )
         )
     }
 
