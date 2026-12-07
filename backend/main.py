@@ -23,6 +23,7 @@ from backend.api.agents import router as agents_router
 from backend.api.audit import router as audit_router
 from backend.api.dashboard import router as dashboard_router
 from backend.api.tools_api import router as tools_router
+from backend.api.issues import router as issues_router
 
 app = FastAPI(
     title="HOSPIQ API",
@@ -55,6 +56,7 @@ app.include_router(agents_router)
 app.include_router(audit_router)
 app.include_router(dashboard_router)
 app.include_router(tools_router)
+app.include_router(issues_router)
 
 @app.on_event("startup")
 def on_startup():
@@ -116,6 +118,17 @@ def serve_frontend_spa(full_path: str):
     if full_path.startswith("api") or full_path.startswith("docs") or full_path.startswith("redoc") or full_path.startswith("openapi.json"):
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="API endpoint not found")
+
+    if full_path and dist_path.exists():
+        resolved_root = dist_path.resolve()
+        candidate = (dist_path / full_path).resolve()
+        try:
+            candidate.relative_to(resolved_root)
+            if candidate.is_file():
+                return FileResponse(str(candidate))
+        except ValueError:
+            pass
+
     index_file = dist_path / "index.html"
     if index_file.exists():
         return FileResponse(
@@ -132,5 +145,6 @@ def serve_frontend_spa(full_path: str):
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", 8000))
-    uvicorn.run("backend.main:app", host="127.0.0.1", port=port, reload=True)
+    host = os.getenv("HOST", "0.0.0.0" if os.getenv("PORT") else "127.0.0.1")
+    uvicorn.run("backend.main:app", host=host, port=port, reload=True)
 
