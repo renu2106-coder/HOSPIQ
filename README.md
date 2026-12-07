@@ -3,6 +3,7 @@
 
 **Tagline:** Connected Departments. Better Hospital Services.  
 *For step-by-step plain-English instructions with connected flowcharts, see [HOSPIQ_USER_MANUAL.md](./HOSPIQ_USER_MANUAL.md).*
+website link : https://hospiq-9f59.onrender.com/
 
 ---
 
